@@ -199,8 +199,9 @@ is no buffer position there and nothing for `gf` to sit on. That is what `gO`
 (`:TourOpen`) is for: it opens the same description as real markdown text in a
 window placed **exactly on top of the block**, at the same position, width and
 height, so it reads as stepping into the prose rather than opening something
-else. `path` is set to the repo root, so `gf`, `/`, `y` and `<CR>` all work
-normally. `q` or `<Esc>` closes it and you are back on the code.
+else. `path` is set to the repo root, so `gf`, `/`, `y` and `Enter` all work
+normally — both `Enter` and `gf` follow the markdown link the cursor is inside,
+as well as any bare path. `q` or `Esc` closes it and you are back on the code.
 
 Link targets are verified by `:TourCheck` too — a dead link is the same defect
 as a dead anchor.
