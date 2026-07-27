@@ -365,12 +365,33 @@ to render them plain.
 ## Development
 
 ```sh
-make test    # unit tests for parse and resolve
+make test    # unit tests for the pure modules
 make smoke   # end-to-end playback in a throwaway repo
 make check   # both
+make fuzz    # differential test of the pattern translation (needs node)
 ```
 
-No test-runner dependency; it runs headless on the `nvim` in `$PATH`.
+No test-runner dependency; `check` runs headless on the `nvim` in `$PATH`.
+
+`make fuzz` is the one exception, and the reason for it is worth stating. The
+JS-regex-to-Vim-pattern translation is the one place where being subtly wrong is
+both easy and invisible — a pattern that still matches, but a column off, puts
+confident prose next to the wrong code. So it generates a few thousand JS
+regexes, matches each one with a real JavaScript engine and with the Vim pattern
+it translates to, and fails if the two land in different places. It found five
+mistranslations that 130 unit tests had not, most of them in `\b`, plus one
+pattern that hung Neovim outright — Vim falls back from its NFA engine to an
+exponential backtracking one on complex patterns, so `resolve.compile` now pins
+the engine. Each finding is also a case in `tests/resolve_spec.lua`, so
+`make check` covers them without node.
+
+```sh
+make fuzz FUZZ_COUNT=8000     # more patterns
+FUZZ_SEED=99 make fuzz        # a different corpus
+```
+
+Anchors are checked separately, against the real files: `:TourCheck`, or
+`nvim --headless -c TourCheck -c qall` in CI.
 
 ## Non-goals
 

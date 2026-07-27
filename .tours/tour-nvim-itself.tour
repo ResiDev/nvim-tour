@@ -32,7 +32,7 @@
       "file": "lua/tour/resolve.lua",
       "symbol": "M.js_to_vim",
       "title": "The awkward part",
-      "description": "CodeTour's `pattern` is a JavaScript regex. Lua patterns cannot express it, and taking a regex dependency was off the table.\n\nSo patterns are translated into Vim's very-magic syntax, which is close enough to JS that most real patterns pass through nearly unchanged.\n\nNote what happens on a construct with no faithful Vim equivalent — lookahead, backreferences, `\\B`. It refuses. Same principle as the step above: an approximate translation would match the wrong thing silently."
+      "description": "CodeTour's `pattern` is a JavaScript regex. Lua patterns cannot express it, and taking a regex dependency was off the table.\n\nSo patterns are translated into Vim's very-magic syntax, which is close enough to JS that most real patterns pass through nearly unchanged. Where the two flavours disagree the translation has to be exact rather than plausible: `\\b` becomes a lookaround pair rather than Vim's `\\<` or `\\>`, because which of those two applies depends on the text being matched and not on the pattern.\n\nNote what happens on a construct with no faithful Vim equivalent — lookahead, backreferences, `\\uFFFF`. It refuses. Same principle as the step above: an approximate translation would match the wrong thing silently.\n\nBelieving that took evidence. `make fuzz` runs a few thousand generated regexes through a real JavaScript engine and through this function and compares where each one matches; it found five mistranslations that 130 unit tests had not, and one pattern that hung the editor."
     },
     {
       "file": "lua/tour/resolve.lua",

@@ -23,6 +23,7 @@ CONTENTS                                                         *tour-contents*
     9. Highlight groups ..................... |tour-highlights|
    10. Lua API .............................. |tour-api|
    11. Health .............................. |tour-health|
+   12. Development ......................... |tour-development|
 
 ==============================================================================
 1. INTRODUCTION                                              *tour* *tour.nvim*
@@ -300,6 +301,9 @@ quantified -- `(\b[^.]{2,})+\(` -- does not return on a fifty-character line,
 which would freeze Neovim on arrival at the step. Where the NFA engine cannot
 cope it reports no match, so the step is marked broken rather than hanging.
 
+The translation is checked against a real JavaScript engine -- see
+|tour-development|.
+
 ==============================================================================
 SYMBOL ANCHORS                                                  *tour-symbols*
 >json
@@ -567,5 +571,28 @@ Reports the Neovim version, the tour directory it found, how many tour files
 parsed, and any that failed validation. It also resolves every anchor of every
 tour, so a `pattern` that has rotted since the tour was written is reported as
 a warning here rather than discovered halfway through a walkthrough.
+
+==============================================================================
+12. DEVELOPMENT                                              *tour-development*
+
+>sh
+    make check   # unit tests, then an end-to-end smoke test
+    make fuzz    # differential test of the pattern translation (needs node)
+<
+`make fuzz` generates a few thousand JavaScript regexes, matches each one with a
+real JavaScript engine and with the Vim pattern |tour-patterns| translates it
+into, and fails if the two land in different places. It found five
+mistranslations that the unit tests had not, each of which is now also a case in
+`tests/resolve_spec.lua` -- so `make check` alone still covers them, without
+needing node. Raise the count or vary the corpus with:
+
+>sh
+    make fuzz FUZZ_COUNT=8000
+    FUZZ_SEED=99 make fuzz
+<
+Anchors are verified separately, against real files: >vim
+    :TourCheck
+<
+See |tour-check|.
 
 vim:tw=78:ts=8:noet:ft=help:norl:
