@@ -99,6 +99,7 @@ local function apply_mappings()
     prev = M.prev,
     dismiss = render.dismiss,
     focus = render.focus_float,
+    follow = M.follow,
   }
   for action, lhs in pairs(maps) do
     if lhs and lhs ~= '' and actions[action] then
@@ -242,7 +243,7 @@ function M.goto_step(index)
       local bufnr = vim.api.nvim_get_current_buf()
       -- Resolve against the buffer, not the file on disk, so unsaved edits count.
       local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-      local resolved, rerr = resolve.step(step, lines)
+      local resolved, rerr = resolve.step(step, lines, vim.bo[bufnr].filetype)
       if resolved then
         loc = resolved
       else
@@ -270,6 +271,15 @@ function M.goto_step(index)
 
   render.decorate(bufnr, loc, render.summary(step, index, broken), broken ~= nil)
 
+  if cfg().ui.winbar then
+    if state.saved_winbar == nil then
+      state.saved_winbar = vim.wo[win].winbar or ''
+    end
+    pcall(function()
+      vim.wo[win].winbar = '%#TourTitle#' .. M.status():gsub('%%', '%%%%')
+    end)
+  end
+
   local title = step.title and step.title ~= '' and string.format(' Step %d/%d — %s ', index, #steps, step.title)
     or string.format(' Step %d/%d ', index, #steps)
 
@@ -284,6 +294,135 @@ function M.goto_step(index)
   if broken then
     notify(string.format('step %d: %s', index, broken), vim.log.levels.WARN)
   end
+end
+
+----------------------------------------------------------------------
+-- References
+----------------------------------------------------------------------
+
+--- Follow a link target from the current step's prose.
+---
+--- The prose is virtual text, so there is no cursor to put on a link -- the
+--- targets are collected from the description instead and offered as a list.
+---
+--- Targets:
+---   `#4` / `step:4`        another step of this tour
+---   `path/to/file.lua`     a file, repo-relative
+---   `path/to/file.lua:42`  ...at a line
+---   `path/to/file.lua#pat` ...at the first match of a pattern
+---   `https://...`          handed to `vim.ui.open`
+---@param target string
+function M.open_target(target)
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  target = vim.trim(target)
+
+  local step_ref = target:match '^#(%d+)$' or target:match '^step:(%d+)$'
+  if step_ref then
+    return M.goto_step(tonumber(step_ref))
+  end
+
+  if target:match '^https?://' then
+    return vim.ui.open(target)
+  end
+
+  local path, anchor = target:match '^([^#]+)#(.+)$'
+  local lnum
+  if not path then
+    path, lnum = target:match '^(.-):(%d+)$'
+  end
+  path = path or target
+
+  local full = state.root .. '/' .. (path:gsub('^%./', ''))
+  if not vim.uv.fs_stat(full) then
+    return notify(string.format('link target does not exist: %s', path), vim.log.levels.WARN)
+  end
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(full))
+  if anchor then
+    local found = resolve.find_pattern(anchor, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+    if found then
+      vim.api.nvim_win_set_cursor(0, { found.line, found.col })
+      vim.cmd 'normal! zz'
+    else
+      notify(string.format('link pattern did not match in %s: /%s/', path, anchor), vim.log.levels.WARN)
+    end
+  elseif lnum then
+    local target_line = math.min(tonumber(lnum), vim.api.nvim_buf_line_count(0))
+    vim.api.nvim_win_set_cursor(0, { target_line, 0 })
+    vim.cmd 'normal! zz'
+  end
+end
+
+--- Links in the current step. With one, follow it; with several, ask.
+---@param index integer|nil pick the nth link directly
+function M.follow(index)
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  local links = require('tour.inline').links(state.tour.steps[state.index].description)
+  if #links == 0 then
+    return notify 'this step has no links'
+  end
+  if index then
+    local link = links[index]
+    if not link then
+      return notify(string.format('this step has %d link(s)', #links), vim.log.levels.WARN)
+    end
+    return M.open_target(link.target)
+  end
+  if #links == 1 then
+    return M.open_target(links[1].target)
+  end
+  vim.ui.select(links, {
+    prompt = 'Follow:',
+    format_item = function(link)
+      return string.format('%s  (%s)', link.label, link.target)
+    end,
+  }, function(choice)
+    if choice then
+      M.open_target(choice.target)
+    end
+  end)
+end
+
+----------------------------------------------------------------------
+-- Navigation surface
+----------------------------------------------------------------------
+
+--- `Tour 3/11 — The wire`, for a statusline. Empty when no tour is playing.
+---@return string
+function M.status()
+  if not state then
+    return ''
+  end
+  local step = state.tour.steps[state.index]
+  local title = step and step.title or state.tour.title
+  return string.format('Tour %d/%d%s', state.index, #state.tour.steps, title and (' — ' .. title) or '')
+end
+
+--- Every step of the active tour as quickfix entries, so `:cnext` walks it.
+---@return integer count
+function M.to_quickfix()
+  if not state then
+    notify('no tour is active', vim.log.levels.WARN)
+    return 0
+  end
+  local items = {}
+  for i, step in ipairs(state.tour.steps) do
+    local loc = resolve.locate(step, state.root)
+    local label = step.title or (vim.split(step.description, '\n', { plain = true })[1] or '')
+    items[#items + 1] = {
+      filename = state.root .. '/' .. (step.file:gsub('^%./', '')),
+      lnum = loc and loc.line or 1,
+      col = (loc and loc.col or 0) + 1,
+      text = string.format('%d. %s', i, vim.trim((label:gsub('[`*_#]', '')))),
+      type = loc and '' or 'E',
+    }
+  end
+  vim.fn.setqflist({}, ' ', { title = 'tour: ' .. state.tour.title, items = items })
+  return #items
 end
 
 function M.next()
@@ -364,6 +503,11 @@ function M.stop(quiet)
   end
   render.dismiss()
   render.clear_all()
+  if state.saved_winbar ~= nil and state.win and vim.api.nvim_win_is_valid(state.win) then
+    pcall(function()
+      vim.wo[state.win].winbar = state.saved_winbar
+    end)
+  end
   restore_mappings()
   pcall(vim.api.nvim_del_augroup_by_id, state.augroup)
   local title = state.tour.title

@@ -19,6 +19,7 @@ M.config = {
     next = ']t',
     prev = '[t',
     dismiss = 'q',
+    follow = '<CR>',
     focus = false,
   },
 
@@ -51,6 +52,11 @@ M.config = {
     --- Cap on a *float's* height, as a fraction of the screen. Inline prose has
     --- no limit -- the code moves out of its way instead.
     max_height = 0.4,
+
+    --- Show `Tour 3/11 — The wire` in the winbar of the window the tour plays
+    --- in. Off by default: the winbar is your layout, not ours. `tour.status()`
+    --- returns the same string for a statusline.
+    winbar = false,
 
     --- Syntax-highlight fenced code blocks in a step's description, using the
     --- Treesitter parser for the fence's language when one is installed.
@@ -158,6 +164,36 @@ function M.list()
       session.goto_step(choice.index)
     end
   end)
+end
+
+--- Follow a link in the current step's prose.
+---@param index integer|nil
+function M.follow(index)
+  require('tour.session').follow(index)
+end
+
+--- Send every step of the active tour to the quickfix list.
+function M.quickfix()
+  local n = require('tour.session').to_quickfix()
+  if n > 0 then
+    vim.cmd 'copen'
+  end
+end
+
+--- `Tour 3/11 — The wire`, for a statusline. Empty when no tour is playing.
+---@return string
+function M.status()
+  return require('tour.session').status()
+end
+
+--- Resolve every anchor of every tour without playing them.
+---
+--- Headless this prints a report and exits non-zero on failure, which is how an
+--- agent verifies a tour it just wrote:
+---   `nvim --headless -c 'TourCheck' -c 'qall'`
+---@param name string|nil
+function M.check(name)
+  return require('tour.check').command(name)
 end
 
 --- Names usable with `:Tour {name}`.

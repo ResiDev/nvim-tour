@@ -44,6 +44,17 @@ function M.strip_links(line)
   return out, targets
 end
 
+--- Every `[label](target)` in a body, in reading order.
+---@param body string
+---@return { label: string, target: string }[]
+function M.links(body)
+  local out = {}
+  for label, target in body:gmatch '%[([^%]]*)%]%(([^)]+)%)' do
+    out[#out + 1] = { label = label, target = target }
+  end
+  return out
+end
+
 local function width_of(s)
   return vim.fn.strdisplaywidth(s)
 end

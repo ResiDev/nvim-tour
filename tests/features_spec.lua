@@ -1,0 +1,220 @@
+local t = require 'tests.runner'
+local resolve = require 'tour.resolve'
+local parse = require 'tour.parse'
+local inline = require 'tour.inline'
+local check = require 'tour.check'
+local eq, contains, truthy, falsy = t.expect.eq, t.expect.contains, t.expect.truthy, t.expect.falsy
+
+local LUA = {
+  'local M = {}', -- 1
+  '', -- 2
+  'local function helper(x)', -- 3
+  '  return x + 1', -- 4
+  'end', -- 5
+  '', -- 6
+  'function M.start(name)', -- 7
+  '  return helper(name)', -- 8
+  'end', -- 9
+  '', -- 10
+  'function M.stop()', -- 11
+  'end', -- 12
+  '', -- 13
+  '-- a mention of M.start in a comment, and a call to helper()', -- 14
+  'return M', -- 15
+}
+
+t.describe('symbol anchors', function()
+  t.it('finds a dotted definition by its full name', function()
+    local loc, err = resolve.find_symbol('M.start', LUA, 'lua')
+    falsy(err)
+    eq(loc.line, 7)
+    eq(loc.via, 'symbol')
+  end)
+
+  t.it('finds a dotted definition by its last component', function()
+    eq(resolve.find_symbol('start', LUA, 'lua').line, 7)
+  end)
+
+  t.it('finds a plain local function', function()
+    eq(resolve.find_symbol('helper', LUA, 'lua').line, 3)
+  end)
+
+  t.it('anchors to the definition, not to a mention of it', function()
+    -- Line 14 names both symbols; a regex would be at risk of landing there.
+    truthy(resolve.find_symbol('M.stop', LUA, 'lua').line == 11)
+  end)
+
+  t.it('reports a symbol that is not defined', function()
+    local loc, err = resolve.find_symbol('nowhere', LUA, 'lua')
+    falsy(loc)
+    contains(err, 'no definition named')
+  end)
+
+  t.it('reports an unknown language rather than guessing', function()
+    local loc, err = resolve.find_symbol('M.start', LUA, nil)
+    falsy(loc)
+    contains(err, 'unknown language')
+  end)
+
+  t.it('reports a language with no parser', function()
+    local loc, err = resolve.find_symbol('M.start', LUA, 'definitely-not-a-language')
+    falsy(loc)
+    contains(err, 'no Treesitter parser')
+  end)
+
+  t.it('is used by `step`, after `pattern` and before `line`', function()
+    local loc = resolve.step({ file = 'a.lua', symbol = 'M.stop', line = 1 }, LUA, 'lua')
+    eq(loc.line, 11)
+    -- ...and pattern still wins over symbol.
+    eq(resolve.step({ file = 'a.lua', pattern = 'local M = ', symbol = 'M.stop' }, LUA, 'lua').line, 1)
+  end)
+
+  t.it('does NOT fall back to `line` when the symbol is missing', function()
+    local loc, err = resolve.step({ file = 'a.lua', symbol = 'nowhere', line = 4 }, LUA, 'lua')
+    falsy(loc)
+    contains(err, 'no definition named')
+  end)
+
+  t.it('is accepted and validated by the parser', function()
+    local tour = parse.tour '{"title":"T","steps":[{"file":"a.lua","symbol":"M.start","description":"d"}]}'
+    eq(tour.steps[1].symbol, 'M.start')
+    local bad, err = parse.tour '{"title":"T","steps":[{"file":"a.lua","symbol":"","description":"d"}]}'
+    falsy(bad)
+    contains(err, 'symbol')
+  end)
+end)
+
+t.describe('references', function()
+  t.it('collects links in reading order', function()
+    local links = inline.links 'see [the parser](lua/tour/parse.lua) then [step 4](#4)'
+    eq(#links, 2)
+    eq(links[1], { label = 'the parser', target = 'lua/tour/parse.lua' })
+    eq(links[2], { label = 'step 4', target = '#4' })
+  end)
+
+  t.it('finds no links in prose that has none', function()
+    eq(inline.links 'nothing to see, array[0] included', {})
+  end)
+
+  t.it('handles a link spanning the whole line', function()
+    eq(inline.links('[all of it](a.lua)')[1].target, 'a.lua')
+  end)
+end)
+
+t.describe('check: reporting', function()
+  local repo = vim.fn.tempname()
+
+  local function write_tour(name, tbl)
+    vim.fn.mkdir(repo .. '/.tours', 'p')
+    vim.fn.writefile({ vim.json.encode(tbl) }, repo .. '/.tours/' .. name .. '.tour')
+  end
+
+  t.it('formats a clean report', function()
+    local report = { ok = true, dir = '/x', tours = { { name = 'a', ok = true, steps = { { index = 1, ok = true } } } } }
+    local lines = check.format(report)
+    contains(lines[1], 'ok')
+    contains(lines[1], '1 step,')
+    contains(lines[#lines], '1 tour(s) ok')
+  end)
+
+  t.it('names the failing step and its reason', function()
+    local report = {
+      ok = false,
+      problems = 1,
+      dir = '/x',
+      tours = {
+        {
+          name = 'a',
+          ok = false,
+          steps = {
+            { index = 1, ok = true, file = 'x.lua' },
+            { index = 2, ok = false, file = 'y.lua', error = 'pattern did not match' },
+          },
+        },
+      },
+    }
+    local text = table.concat(check.format(report), '\n')
+    contains(text, 'FAIL')
+    contains(text, 'step 2')
+    contains(text, 'y.lua')
+    contains(text, 'pattern did not match')
+    contains(text, '1 problem')
+  end)
+
+  t.it('reports a tour that did not parse at all', function()
+    local text = table.concat(
+      check.format { ok = false, problems = 1, dir = '/x', tours = { { name = 'a', ok = false, error = 'invalid JSON' } } },
+      '\n'
+    )
+    contains(text, 'FAIL a: invalid JSON')
+  end)
+
+  t.it('says so when there are no tours', function()
+    contains(check.format({ ok = true, dir = '/nowhere', tours = {} })[1], 'no .tour files')
+  end)
+
+  t.it('turns broken steps into quickfix entries pointing at the .tour file', function()
+    local items = check.quickfix {
+      tours = {
+        { name = 'a', path = '/x/a.tour', steps = { { index = 1, ok = false, file = 'y.lua', error = 'boom' } } },
+      },
+    }
+    eq(#items, 1)
+    eq(items[1].filename, '/x/a.tour')
+    eq(items[1].type, 'E')
+    contains(items[1].text, 'boom')
+  end)
+
+  t.it('locates a step inside the .tour file by counting `file` keys', function()
+    vim.fn.mkdir(repo, 'p')
+    local path = repo .. '/pretty.tour'
+    vim.fn.writefile({
+      '{',
+      '  "title": "T",',
+      '  "steps": [',
+      '    {',
+      '      "file": "one.lua",',
+      '      "description": "a"',
+      '    },',
+      '    {',
+      '      "file": "two.lua",',
+      '      "description": "b"',
+      '    }',
+      '  ]',
+      '}',
+    }, path)
+    eq(check.step_line(path, 1), 5)
+    eq(check.step_line(path, 2), 9)
+  end)
+
+  t.it('resolves anchors across a real repo and flags only the broken ones', function()
+    vim.fn.mkdir(repo .. '/src', 'p')
+    vim.fn.writefile({ 'local M = {}', 'function M.go() end', 'return M' }, repo .. '/src/a.lua')
+    write_tour('mixed', {
+      title = 'Mixed',
+      steps = {
+        { file = 'src/a.lua', symbol = 'M.go', description = 'ok by symbol' },
+        { file = 'src/a.lua', pattern = 'local M = ', description = 'ok by pattern' },
+        { file = 'src/a.lua', pattern = 'nope nope', description = 'broken' },
+        { file = 'src/missing.lua', line = 1, description = 'missing file' },
+      },
+    })
+
+    local cwd = vim.fn.getcwd()
+    vim.cmd('cd ' .. vim.fn.fnameescape(repo))
+    local report = check.run 'mixed'
+    vim.cmd('cd ' .. vim.fn.fnameescape(cwd))
+
+    falsy(report.ok)
+    eq(report.problems, 2)
+    local steps = report.tours[1].steps
+    truthy(steps[1].ok)
+    eq(steps[1].via, 'symbol')
+    truthy(steps[2].ok)
+    eq(steps[2].via, 'pattern')
+    falsy(steps[3].ok)
+    contains(steps[3].error, 'did not match')
+    falsy(steps[4].ok)
+    contains(steps[4].error, 'not found')
+  end)
+end)

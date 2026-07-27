@@ -20,6 +20,28 @@ local VIM_PASSTHROUGH = { [')'] = true, ['|'] = true, ['^'] = true, ['$'] = true
 -- the JS source intended them literally.
 local VIM_NEEDS_ESCAPE = '[{}%[%]<>=@%%&~/]'
 
+-- Node types whose `name` field is a definition, across the grammars people
+-- actually tour. Matched as substrings, so `function_declaration`,
+-- `function_definition` and `local_function` all land.
+local DEFINITION_NODES = {
+  'function',
+  'method',
+  'class',
+  'struct',
+  'interface',
+  'enum',
+  'module',
+  'namespace',
+  'type_alias',
+  'type_declaration',
+  'declaration',
+  'definition',
+  'assignment',
+  'variable',
+  'field',
+  'constant',
+}
+
 local CLASS_IN_COLLECTION = {
   d = '0-9',
   w = '0-9A-Za-z_',
@@ -210,13 +232,102 @@ function M.find_pattern(js, lines)
   return nil, string.format('pattern did not match anything in this file: /%s/', js)
 end
 
+--- Locate a definition by name, using Treesitter's `locals` query.
+---
+--- A tour.nvim extension over CodeTour: an agent writing `"symbol": "M.start"`
+--- gets a semantic anchor without having to hand-escape a regex, and one that
+--- survives a rename of the surrounding code far better than a line number.
+---
+--- `M.start` matches a definition named either `M.start` or `start`, so the
+--- author can write whichever form reads better.
+---@param name string
+---@param lines string[]
+---@param lang string|nil Treesitter language
+---@return tour.Location|nil, string|nil
+function M.find_symbol(name, lines, lang)
+  if not lang or lang == '' then
+    return nil, string.format('cannot resolve symbol `%s`: unknown language for this file', name)
+  end
+  lang = vim.treesitter.language.get_lang(lang) or lang
+
+  local src = table.concat(lines, '\n')
+  local ok, parser = pcall(vim.treesitter.get_string_parser, src, lang)
+  if not ok or not parser then
+    return nil, string.format('cannot resolve symbol `%s`: no Treesitter parser for %s', name, lang)
+  end
+  local tree = (parser:parse() or {})[1]
+  if not tree then
+    return nil, string.format('cannot resolve symbol `%s`: %s source did not parse', name, lang)
+  end
+
+  local tail = name:match '[%w_]+$'
+  local exact, partial
+
+  local function consider(node)
+    local text = vim.treesitter.get_node_text(node, src)
+    if text ~= name and text ~= tail and text:match '[%w_]+$' ~= tail then
+      return
+    end
+    local sr, sc, er, ec = node:range()
+    local loc = { line = sr + 1, col = sc, end_line = er + 1, end_col = ec, via = 'symbol' }
+    if text == name then
+      exact = exact or loc
+    else
+      partial = partial or loc
+    end
+  end
+
+  -- Preferred source: the `locals` query, when the runtime has one.
+  local ok_q, query = pcall(vim.treesitter.query.get, lang, 'locals')
+  if ok_q and query then
+    for id, node in query:iter_captures(tree:root(), src, 0, -1) do
+      if query.captures[id]:match '^local%.definition' then
+        consider(node)
+      end
+    end
+  end
+
+  -- Fallback that needs only the parser: walk for nodes whose type reads like a
+  -- definition and take their `name` field. Query files are not always on the
+  -- runtimepath -- Neovim ships parsers for more languages than it ships
+  -- `locals` queries for -- and a symbol anchor that only works on some setups
+  -- would be worse than none.
+  if not exact then
+    local function walk(node)
+      local kind = node:type()
+      for _, marker in ipairs(DEFINITION_NODES) do
+        if kind:find(marker, 1, true) then
+          local ok_f, named = pcall(node.field, node, 'name')
+          for _, nm in ipairs((ok_f and named) or {}) do
+            consider(nm)
+          end
+          break
+        end
+      end
+      for child in node:iter_children() do
+        if child:named() then
+          walk(child)
+        end
+      end
+    end
+    walk(tree:root())
+  end
+
+  local found = exact or partial
+  if not found then
+    return nil, string.format('no definition named `%s` in this file', name)
+  end
+  return found
+end
+
 --- Resolve a step against the lines of its file.
 ---
---- Order: `pattern`, else `selection.start`, else `line`, else the top of the file.
+--- Order: `pattern`, `symbol`, `selection.start`, `line`, then the top of the file.
 ---@param step tour.Step
 ---@param lines string[]
+---@param lang string|nil filetype, needed only for `symbol` anchors
 ---@return tour.Location|nil, string|nil
-function M.step(step, lines)
+function M.step(step, lines, lang)
   if type(lines) ~= 'table' then
     return nil, 'no file content to resolve against'
   end
@@ -225,11 +336,18 @@ function M.step(step, lines)
     if step.pattern then
       return nil, string.format('pattern did not match anything in this file: /%s/', step.pattern)
     end
+    if step.symbol then
+      return nil, string.format('no definition named `%s` in this file', step.symbol)
+    end
     return { line = 1, col = 0, end_line = 1, end_col = 0, via = 'default' }, nil
   end
 
   if step.pattern then
     return M.find_pattern(step.pattern, lines)
+  end
+
+  if step.symbol then
+    return M.find_symbol(step.symbol, lines, lang)
   end
 
   if step.selection then
@@ -293,7 +411,15 @@ function M.locate(step, root)
   if not lines then
     return nil, string.format('%s: %s', step.file, err)
   end
-  return M.step(step, lines)
+  return M.step(step, lines, M.filetype(path))
+end
+
+--- Filetype for a path, without opening it.
+---@param path string
+---@return string|nil
+function M.filetype(path)
+  local ok, ft = pcall(vim.filetype.match, { filename = path })
+  return ok and ft or nil
 end
 
 return M

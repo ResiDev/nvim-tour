@@ -34,6 +34,18 @@ vim.api.nvim_create_user_command('TourList', function()
   require('tour').list()
 end, { desc = 'Pick a step in the active tour' })
 
+vim.api.nvim_create_user_command('TourCheck', function(opts)
+  require('tour').check(opts.args ~= '' and opts.args or nil)
+end, { nargs = '?', complete = complete, desc = 'Resolve every anchor of every tour' })
+
+vim.api.nvim_create_user_command('TourFollow', function(opts)
+  require('tour').follow(tonumber(opts.args))
+end, { nargs = '?', desc = 'Follow a link in the current step' })
+
+vim.api.nvim_create_user_command('TourQuickfix', function()
+  require('tour').quickfix()
+end, { desc = 'Send the active tour to the quickfix list' })
+
 vim.api.nvim_create_user_command('TourStop', function()
   require('tour').stop()
 end, { desc = 'Stop the active tour' })

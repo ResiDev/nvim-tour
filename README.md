@@ -25,7 +25,17 @@ Requires Neovim 0.10+. No dependencies.
 {
   'tour.nvim',
   dir = vim.fn.stdpath('config') .. '/tour.nvim',
-  cmd = { 'Tour', 'TourNext', 'TourPrev', 'TourGoto', 'TourList', 'TourStop' },
+  cmd = {
+      'Tour',
+      'TourNext',
+      'TourPrev',
+      'TourGoto',
+      'TourList',
+      'TourStop',
+      'TourCheck',
+      'TourFollow',
+      'TourQuickfix',
+    },
 }
 ```
 
@@ -43,6 +53,9 @@ Requires Neovim 0.10+. No dependencies.
 | `:TourGoto {n}` | Jump to step `n` |
 | `:TourList` | Pick any step of the active tour and jump to it |
 | `:TourStop` | End the tour and clean up |
+| `:TourCheck [name]` | Resolve every anchor of every tour without playing them |
+| `:TourFollow [n]` | Follow a link in the current step |
+| `:TourQuickfix` | Send the active tour to the quickfix list |
 
 While a tour is active:
 
@@ -51,6 +64,7 @@ While a tour is active:
 | `]t` | next step |
 | `[t` | previous step |
 | `q` | dismiss the prose, without ending the tour |
+| `<CR>` | follow a link in the current step |
 
 These three are set on start and **restored** on `:TourStop` — including
 Neovim's built-in `]t` / `[t` tag mappings, which are saved and put back rather
@@ -125,9 +139,10 @@ Per step:
 | `title` | short label, shown in the float's border and the step list |
 | `line` | 1-indexed line number |
 | `pattern` | JS-flavoured regex matched against the file's content |
+| `symbol` | a definition's name, resolved with Treesitter — a tour.nvim extension |
 | `selection` | `{"start": {"line", "character"}, "end": {…}}`, both 1-based |
 
-**Anchor resolution order: `pattern`, else `selection.start`, else `line`, else
+**Anchor resolution order: `pattern`, `symbol`, `selection.start`, `line`, then
 the top of the file.**
 
 Two rules worth knowing:
@@ -151,8 +166,57 @@ Unsupported CodeTour fields (`commands`, `shellCommands`, `view`, `nextTour`,
 Steps anchored by `directory` or `uri` instead of `file` are reported as
 unsupported.
 
-`:checkhealth tour` resolves every anchor in every tour, so a pattern that has
-rotted since the tour was written shows up before you walk into it.
+### `symbol` — anchoring to meaning instead of text
+
+```json
+{ "file": "lua/tour/init.lua", "symbol": "M.start", "description": "..." }
+```
+
+A regex anchors to characters; `symbol` anchors to a *definition*. When
+`M.step` gained a third parameter, the pattern `function M\.step\(step, lines\)`
+stopped matching — a symbol anchor would not have noticed. It is also far easier
+for an agent to get right than a hand-escaped regex.
+
+`M.start` matches a definition named either `M.start` or `start`. Resolution
+prefers Treesitter's `locals` query and falls back to walking the tree for
+definition-shaped nodes, so it works wherever a parser is installed, with or
+without query files. If the symbol is not defined in the file, the step is
+reported broken — it never falls back to `line`.
+
+`symbol` is a tour.nvim extension. VS Code ignores unknown fields, so a tour
+using it still opens there; give the step a `line` as well if you want a
+sensible fallback in another editor.
+
+### Links
+
+`[label](target)` in a description renders as just the label. `<CR>` (or
+`:TourFollow`) follows it; with several links in a step you get a picker.
+
+| Target | |
+| --- | --- |
+| `path/to/file.lua` | opens the file, repo-relative |
+| `path/to/file.lua:42` | ...at a line |
+| `path/to/file.lua#pattern` | ...at the first match of a pattern |
+| `#4` or `step:4` | jumps to another step of this tour |
+| `https://...` | handed to `vim.ui.open` |
+
+### Checking a tour
+
+```sh
+nvim --headless -c 'TourCheck' -c 'qall'    # exits non-zero if any anchor fails
+```
+
+`:TourCheck` resolves every anchor of every tour without playing them. Headless
+it prints a report and exits non-zero; interactively it fills the quickfix list
+with the broken steps, pointing at the `.tour` file where the fix goes.
+`:checkhealth tour` reports the same thing as part of a wider check.
+
+### Statusline
+
+`require('tour').status()` returns `Tour 3/12 — The wire`, or an empty string
+when no tour is playing. Set `ui.winbar = true` to have the plugin put the same
+string in the winbar of the window the tour plays in (off by default — the
+winbar is your layout, not the plugin's).
 
 ## Writing tours with an AI agent
 
@@ -193,19 +257,32 @@ Rules:
   on screen says. I can read the function. Tell me why it matters here, what it
   implies about the step before, or what to watch for in the step after. If a
   description would survive being pasted under a different step, rewrite it.
-- **Prefer `pattern` over `line`.** Line numbers rot on the next edit; patterns
-  survive. Anchor to something distinctive on the line — a function signature, a
-  specific call — and escape regex metacharacters (`decks\\.reduce`, not
-  `decks.reduce`). Only use `line` when nothing on the line is distinctive.
-- **Patterns are matched against a single line, and the first match wins.** Make
-  a pattern specific enough to be unique in its file.
-- Stick to plain regex: no lookahead, lookbehind, named groups or
-  backreferences.
-- Give every step a `title`; it is what I see in the step list and in the
-  virtual text left behind after the float closes.
+- **Anchor by `symbol` whenever the step is about a definition.** `"symbol":
+  "M.start"` finds the definition of `M.start` — no regex escaping, and it
+  survives edits to the signature. This beats `pattern` for functions, classes,
+  methods and types.
+- **Otherwise use `pattern`, and only fall back to `line` as a last resort.**
+  Line numbers rot on the next edit. Anchor to something distinctive on the line
+  and escape regex metacharacters (`decks\\.reduce`, not `decks.reduce`).
+- **Patterns match a single line, and the first match wins.** Make one specific
+  enough to be unique in its file. Stick to plain regex: no lookahead,
+  lookbehind, named groups or backreferences.
+- **Link related places** with `[label](path/to/file.ts)`,
+  `[label](path/to/file.ts:42)` or `[label](#4)` to point at another step. The
+  label is what shows; the target is followable.
+- Give every step a `title`; it is what shows in the step list and in the
+  virtual text left behind after the prose is dismissed.
 - 5–12 steps. Longer than that and it is a document, not a tour.
-- Verify every anchor before you finish: for each step, read the file and
-  confirm the pattern matches exactly one intended line.
+
+**Then verify it, and do not tell me it is done until this passes:**
+
+```sh
+nvim --headless -c 'TourCheck' -c 'qall'
+```
+
+It resolves every anchor and exits non-zero with the offending step numbers if
+any of them fail. A tour whose anchors do not resolve is worse than no tour,
+because it sends me to the wrong line with confident prose attached.
 ````
 
 ## Configuration

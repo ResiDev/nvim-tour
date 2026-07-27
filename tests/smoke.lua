@@ -25,11 +25,17 @@ vim.fn.writefile({
   '',
   'return M',
 }, repo .. '/src/stats.lua')
+vim.fn.writefile({ 'local H = {}', 'function H.reduce(t) end', 'return H' }, repo .. '/src/helper.lua')
 vim.fn.writefile({
   vim.json.encode {
     title = 'Smoke tour',
     steps = {
-      { file = 'src/stats.lua', pattern = 'local totals = reduce', title = 'The reduce', description = 'Raw accumulators.' },
+      {
+        file = 'src/stats.lua',
+        pattern = 'local totals = reduce',
+        title = 'The reduce',
+        description = 'Raw accumulators. See [the helper](src/helper.lua) and [step 2](#2).',
+      },
       { file = 'src/stats.lua', line = 8, description = 'The export.' },
       { file = 'src/gone.lua', line = 1, description = 'This file is missing on purpose.' },
       { file = 'src/stats.lua', pattern = 'this pattern is stale', description = 'Broken anchor on purpose.' },
@@ -157,6 +163,59 @@ for _, msg in ipairs(notifications) do
 end
 if not broken then
   fail 'a stale pattern did not report itself as broken'
+end
+
+-- Links: follow by index, then come back.
+tour.goto_step(1)
+if session.status():find('Tour 1/4', 1, true) ~= 1 then
+  fail('status() reads ' .. session.status())
+end
+tour.follow(1)
+if not vim.endswith(vim.api.nvim_buf_get_name(0), 'src/helper.lua') then
+  fail 'following link 1 did not open src/helper.lua'
+end
+tour.goto_step(1)
+tour.follow(2) -- `#2` is a step reference
+if session.current().index ~= 2 then
+  fail 'following a #2 link did not move to step 2'
+end
+
+-- A symbol anchor resolves through the whole stack, not just in unit tests.
+tour.stop()
+vim.fn.writefile({
+  vim.json.encode {
+    title = 'Symbol tour',
+    steps = { { file = 'src/helper.lua', symbol = 'H.reduce', title = 'By symbol', description = 'x' } },
+  },
+}, repo .. '/.tours/symbols.tour')
+tour.start 'symbols'
+if vim.api.nvim_win_get_cursor(0)[1] ~= 2 then
+  fail('symbol anchor landed on line ' .. vim.api.nvim_win_get_cursor(0)[1] .. ', expected 2')
+end
+tour.stop()
+vim.fn.delete(repo .. '/.tours/symbols.tour')
+
+-- Quickfix: every step, with the broken ones marked.
+tour.start 'smoke'
+local n = session.to_quickfix()
+if n ~= 4 then
+  fail('quickfix got ' .. n .. ' entries, expected 4')
+end
+local qf = vim.fn.getqflist()
+if qf[1].lnum ~= 4 then
+  fail('quickfix entry 1 points at line ' .. qf[1].lnum .. ', expected 4')
+end
+if qf[4].type ~= 'E' then
+  fail 'the broken step was not marked as an error in the quickfix list'
+end
+
+-- The checker must agree with what playback found.
+local report = require('tour.check').run 'smoke'
+if report.ok then
+  fail 'check reported a tour with two broken anchors as ok'
+end
+if report.problems ~= 2 then
+  fail('check found ' .. report.problems .. ' problems, expected 2')
 end
 
 -- The float modes have to keep clear of the anchored line as well.

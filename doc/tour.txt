@@ -13,6 +13,10 @@ CONTENTS                                                         *tour-contents*
     4. Tour file format ..................... |tour-format|
     5. Anchor resolution .................... |tour-anchors|
     6. Patterns ............................. |tour-patterns|
+       Symbol anchors ....................... |tour-symbols|
+       Links ................................ |tour-links|
+       Checking a tour ...................... |tour-check|
+       Statusline ........................... |tour-status|
     7. Writing tours with an AI agent ....... |tour-authoring|
     8. Configuration ........................ |tour-config|
     9. Highlight groups ..................... |tour-highlights|
@@ -65,6 +69,19 @@ optional.
 :TourStop               End the tour. Removes all highlights, virtual text and
                         mappings, and closes the float.
 
+                                                                  *:TourCheck*
+:TourCheck [{name}]     Resolve every anchor of every tour without playing
+                        them. See |tour-check|.
+
+                                                                 *:TourFollow*
+:TourFollow [{n}]       Follow a link in the current step's prose. With no
+                        argument, follows the only link or asks. See
+                        |tour-links|.
+
+                                                              *:TourQuickfix*
+:TourQuickfix           Put every step of the active tour in the quickfix list
+                        and open it, so |:cnext| walks the tour.
+
 ==============================================================================
 3. MAPPINGS                                                     *tour-mappings*
 
@@ -73,6 +90,7 @@ These exist only while a tour is active and are restored on |:TourStop|.
     ]t      next step
     [t      previous step
     q       dismiss the prose, without ending the tour
+    <CR>    follow a link in the current step (|tour-links|)
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
 and put back when it stops, not merely deleted.
@@ -171,6 +189,8 @@ Step fields ~
     title           string, optional. Shown in the float border and step list.
     line            number, optional. 1-indexed.
     pattern         string, optional. See |tour-patterns|.
+    symbol          string, optional. A definition's name, resolved with
+                    Treesitter. See |tour-symbols|. A tour.nvim extension.
     selection       object, optional: >
                         {"start": {"line": 3, "character": 5},
                          "end":   {"line": 4, "character": 2}}
@@ -192,9 +212,10 @@ trace. For example: >
 A step's position is resolved in this order:
 
     1. `pattern`, if present
-    2. `selection.start`, if present
-    3. `line`, if present
-    4. the top of the file
+    2. `symbol`, if present
+    3. `selection.start`, if present
+    4. `line`, if present
+    5. the top of the file
 
                                                           *tour-broken-steps*
 If `pattern` is present but matches nothing, the step does NOT fall back to
@@ -248,6 +269,76 @@ Refused constructs mark the step broken with an explanation rather than being
 approximated, for the reason given in |tour-broken-steps|.
 
 ==============================================================================
+SYMBOL ANCHORS                                                  *tour-symbols*
+>json
+    { "file": "lua/tour/init.lua", "symbol": "M.start" }
+<
+A regex anchors to characters; `symbol` anchors to a definition. When the
+signature of a function changes, a pattern written against it stops matching --
+a symbol anchor does not notice. It is also far easier for an agent to emit
+correctly than a hand-escaped regex.
+
+`M.start` matches a definition named either `M.start` or `start`, so write
+whichever reads better. Resolution prefers Treesitter's `locals` query and
+falls back to walking the parse tree for definition-shaped nodes, so it works
+wherever a parser is installed, with or without query files on the
+'runtimepath'.
+
+If the symbol is not defined in the file, or no parser is available for the
+language, the step is reported broken. It never falls back to `line` -- see
+|tour-broken-steps|.
+
+`symbol` is a tour.nvim extension. VS Code ignores fields it does not know, so
+a tour using it still opens there; add a `line` as well if you want a sensible
+fallback in another editor.
+
+==============================================================================
+LINKS                                                             *tour-links*
+
+`[label](target)` in a description renders as the label alone. `<CR>`, or
+|:TourFollow|, follows it; a step with several links offers a picker.
+
+    path/to/file.lua            the file, repo-relative
+    path/to/file.lua:42         ...at a line
+    path/to/file.lua#pattern    ...at the first match of a pattern
+    #4  or  step:4              another step of this tour
+    https://...                 handed to |vim.ui.open()|
+
+Because the prose is virtual text there is no cursor to place on a link, so
+following is by selection rather than by position.
+
+==============================================================================
+CHECKING A TOUR                                                   *tour-check*
+>sh
+    nvim --headless -c 'TourCheck' -c 'qall'
+<
+Resolves every anchor of every tour without playing them. Headless, it prints
+a report and exits non-zero if anything failed -- which is how an agent that
+has just written a tour verifies its own work before handing it over: >
+
+    FAIL api: 7 steps, 1 unresolved
+           step 4 (src/resolve.ts): pattern did not match anything in this
+           file: /const totals = decks\.reduce/
+
+    1 problem
+<
+Interactively, |:TourCheck| fills the quickfix list with the broken steps,
+each pointing at the line of the `.tour` file where the fix goes, and reports
+the summary with |vim.notify()|.
+
+|:checkhealth| `tour` runs the same resolution as part of a wider check.
+
+==============================================================================
+STATUSLINE                                                       *tour-status*
+>lua
+    require('tour').status()   -- 'Tour 3/12 — The wire', or ''
+<
+Empty when no tour is playing, so it can go straight in a statusline. Setting
+`ui.winbar = true` (|tour-config|) puts the same string in the winbar of the
+window the tour plays in, and restores your winbar on |:TourStop|. It is off by
+default: the winbar is your layout, not the plugin's.
+
+==============================================================================
 7. WRITING TOURS WITH AN AI AGENT                              *tour-authoring*
 
 The README carries a copy-pasteable instruction block for a `CLAUDE.md` or
@@ -275,6 +366,7 @@ Calling setup() is optional. Defaults: >
         next = ']t',
         prev = '[t',
         dismiss = 'q',
+        follow = '<CR>',
         focus = false,
       },
       ui = {
@@ -284,6 +376,7 @@ Calling setup() is optional. Defaults: >
         position = 'inline',
         max_height = 0.4,
         highlight_code = true,
+        winbar = false,
       },
     }
 <
@@ -299,6 +392,9 @@ Calling setup() is optional. Defaults: >
     ui.style            'card' (default) draws a tinted panel with an accent
                         rail; 'rail' draws only the rail, with no box and no
                         background; 'plain' draws a box with no tint.
+
+    ui.winbar           Show |tour-status| in the winbar of the window the
+                        tour plays in. Default false.
 
     ui.highlight_code   Syntax-highlight fenced code blocks in a description
                         with Treesitter, when a parser for the fence language
@@ -380,14 +476,22 @@ TourBrokenBg        its line.
     tour.list()
     tour.stop()
     tour.names()          -- string[] of available tour names
+    tour.follow(n)        -- follow a link in the current step
+    tour.quickfix()       -- send the tour to the quickfix list
+    tour.status()         -- 'Tour 3/12 — The wire', or ''
+    tour.check(name)      -- resolve every anchor; see |tour-check|
 <
 The internal modules are stable enough to build on:
 
     tour.parse            JSON -> validated tour. Pure.
                           `parse.tour(json) -> tour|nil, err`
     tour.resolve          Step -> position. Pure given file content.
-                          `resolve.step(step, lines) -> loc|nil, err`
+                          `resolve.step(step, lines, lang) -> loc|nil, err`
                           `resolve.js_to_vim(pattern) -> vimpat|nil, err`
+                          `resolve.find_symbol(name, lines, lang)`
+    tour.inline           Markdown -> `virt_lines` chunks. Pure.
+    tour.theme            Colours derived from the colorscheme. Pure maths.
+    tour.check            Anchor verification. See |tour-check|.
     tour.render           Floats, extmarks, virtual text.
     tour.session          Active tour state and navigation.
 

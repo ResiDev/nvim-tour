@@ -16,6 +16,7 @@
 ---@field file string           repo-relative
 ---@field line integer|nil      1-indexed
 ---@field pattern string|nil    JS-flavoured regex
+---@field symbol string|nil     definition name, resolved with Treesitter
 ---@field title string|nil
 ---@field description string    markdown
 ---@field selection tour.Selection|nil
@@ -127,6 +128,13 @@ local function validate_step(raw, index)
     return step_fail('`pattern` must be a non-empty string')
   end
 
+  -- A tour.nvim extension. VS Code ignores unknown fields, so a tour using it
+  -- still plays there -- it just falls back to whatever other anchor is given.
+  local symbol = nilify(raw.symbol)
+  if symbol ~= nil and (type(symbol) ~= 'string' or symbol == '') then
+    return step_fail('`symbol` must be a non-empty string')
+  end
+
   local selection
   local sel_raw = nilify(raw.selection)
   if sel_raw ~= nil then
@@ -148,6 +156,7 @@ local function validate_step(raw, index)
     file = file,
     line = line,
     pattern = pattern,
+    symbol = symbol,
     title = title,
     description = description,
     selection = selection,
