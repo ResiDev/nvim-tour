@@ -607,9 +607,20 @@ function M.block_geometry()
   -- editor coordinates. `nvim_open_win` places a bordered window by its outer
   -- box too, so these go straight through; adding one for the border is the
   -- off-by-one that drew the title twice, a row down and a column right.
+  --
+  -- Below the anchor the block starts on the screen row after it: 1-based
+  -- anchor_row + 1 == 0-based anchor_row. Above it the block ends on the row
+  -- before, so back up over all of its rows, borders included.
+  local row = anchor_row
+  if block.above then
+    row = anchor_row - (block.height + 2) - 1
+    if row < 0 then
+      return nil -- the top of the block is off the top of the screen
+    end
+  end
   return {
     relative = 'editor',
-    row = anchor_row, -- 1-based anchor_row + 1 (the border row) == 0-based anchor_row
+    row = row,
     col = vim.fn.win_screenpos(block.win)[2] - 1 + info.textoff + block.indent,
     width = block.width,
     height = math.max(1, block.height),
@@ -639,7 +650,7 @@ function M.suspend_block()
   pcall(vim.api.nvim_buf_set_extmark, block.buf, M.ns, pos[1], 0, {
     id = block.id,
     virt_lines = blanks,
-    virt_lines_above = false,
+    virt_lines_above = block.above,
     priority = 120,
   })
 end
@@ -655,7 +666,7 @@ function M.resume_block()
     pcall(vim.api.nvim_buf_set_extmark, block.buf, M.ns, pos[1], 0, {
       id = block.id,
       virt_lines = block.suspended,
-      virt_lines_above = false,
+      virt_lines_above = block.above,
       priority = 120,
     })
   end
@@ -680,8 +691,8 @@ function M.block_suspended()
   return block.suspended ~= nil
 end
 
---- Attach the step's prose below the anchored line as virtual lines, pushing the
---- code below it down.
+--- Attach the step's prose to the anchored line as virtual lines, pushing the
+--- code out of its way rather than covering it.
 ---@param opts tour.FloatOpts
 local function open_inline(opts)
   M.close_inline()
@@ -712,10 +723,20 @@ local function open_inline(opts)
     highlight_code = cfg.highlight_code,
   }
 
-  local row = math.min(opts.loc.end_line, vim.api.nvim_buf_line_count(bufnr)) - 1
+  -- Above the anchor's first line, or below its last: either way the block hangs
+  -- off the end of the anchored range rather than through the middle of it.
+  --
+  -- Line 1 is the exception. Virtual lines above a line are drawn in the rows
+  -- before it, and above the first line of the buffer there are none -- Neovim
+  -- drops them silently, so the step would arrive with no prose at all. There is
+  -- also nothing above line 1 to be split, which is the whole reason for
+  -- preferring that side.
+  local above = cfg.inline_side ~= 'below' and opts.loc.line > 1
+  local anchor_line = above and opts.loc.line or opts.loc.end_line
+  local row = math.min(anchor_line, vim.api.nvim_buf_line_count(bufnr)) - 1
   local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, row, 0, {
     virt_lines = lines,
-    virt_lines_above = false,
+    virt_lines_above = above,
     priority = 120,
   })
   if ok then
@@ -723,22 +744,37 @@ local function open_inline(opts)
       buf = bufnr,
       id = id,
       win = opts.code_win,
-      line = opts.loc.end_line,
+      line = anchor_line,
+      above = above,
       indent = indent_w,
       width = width,
       height = #lines - 2, -- body rows, excluding the two borders
       lines = lines,
     }
-    -- Make sure the whole block fits on screen: with the anchor centred, a tall
-    -- block would run off the bottom.
-    local height = #lines + 1
+    -- Make sure the whole block fits on screen. Centring the anchor is not
+    -- enough on its own: a tall block runs off the bottom below the anchor, and
+    -- off the top above it.
+    local rows = #lines
     local win_height = vim.api.nvim_win_get_height(opts.code_win)
-    if height + 2 < win_height then
-      pcall(vim.api.nvim_win_call, opts.code_win, function()
-        local top = math.max(1, opts.loc.line - math.max(2, math.floor((win_height - height) / 2)))
-        vim.fn.winrestview { topline = top }
-      end)
-    end
+    pcall(vim.api.nvim_win_call, opts.code_win, function()
+      local top = vim.fn.line 'w0'
+      if rows + 3 < win_height then
+        top = opts.loc.line - math.max(2, math.floor((win_height - rows - 1) / 2))
+        if above then
+          -- The block draws in the rows before the anchor, so the anchor sits
+          -- `rows` lines further down the screen than its line number suggests;
+          -- the top line has to be late enough to leave room for all of them.
+          top = math.max(top, opts.loc.line + rows + 1 - win_height)
+        end
+      end
+      -- Even when the block cannot fit, the anchor must not be the window's
+      -- first line: the rows the block wants are the ones before it, and a line
+      -- at the top of the window has none.
+      if above then
+        top = math.min(top, opts.loc.line - 1)
+      end
+      vim.fn.winrestview { topline = math.max(1, top) }
+    end)
   end
 end
 

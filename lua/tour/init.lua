@@ -53,6 +53,16 @@ M.config = {
     ---@type 'inline'|'beside'|'far'|'cursor'
     position = 'inline',
 
+    --- Which side of the anchored code inline prose sits on.
+    ---
+    --- 'above' by default: an anchor is usually the head of something -- a
+    --- function signature, a class, an `if` -- and prose below it wedges itself
+    --- between the head and the body, splitting the construct you are reading
+    --- about. Above the anchor it reads as an introduction and leaves the code
+    --- whole. Only applies when `position` is 'inline'.
+    ---@type 'above'|'below'
+    inline_side = 'above',
+
     --- Cap on a *float's* height, as a fraction of the screen. Inline prose has
     --- no limit -- the code moves out of its way instead.
     max_height = 0.4,

@@ -80,8 +80,9 @@ local marks = vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, {})
 if #marks < 2 then
   fail 'step 1 left no highlight/virt_text extmarks'
 end
--- Default mode is 'inline': the prose is virtual lines under the anchor, so the
--- code is pushed down rather than covered, and no window is involved at all.
+-- Default mode is 'inline': the prose is virtual lines beside the anchor, so the
+-- code is pushed out of the way rather than covered, and no window is involved
+-- at all.
 local function inline_block(bufnr)
   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(bufnr or 0, render.ns, 0, -1, { details = true })) do
     if mark[4] and mark[4].virt_lines then
@@ -110,6 +111,12 @@ if render.float_is_open() then
 end
 if mark[2] ~= vim.api.nvim_win_get_cursor(0)[1] - 1 then
   fail(string.format('inline block sits on row %d, anchor is on row %d', mark[2], vim.api.nvim_win_get_cursor(0)[1] - 1))
+end
+-- It has to hang above that row, not below it. An anchor is usually the head of
+-- something, and prose below the head splits it from its body: here that would
+-- put the box between `local totals = reduce(decks)` and the `return` under it.
+if not mark[4].virt_lines_above then
+  fail 'inline block was drawn below the anchor, splitting the code it describes'
 end
 
 local text = block_text(mark)
@@ -242,6 +249,18 @@ for _, field in ipairs { 'row', 'col', 'width', 'height' } do
   end
 end
 
+-- Comparing the window against `block_geometry()` only proves they agree with
+-- each other. Check the geometry against the screen independently: the block
+-- hangs above the anchor, so its outer box -- `height` rows plus two borders --
+-- ends on the screen row immediately before the anchored line.
+local anchor_screen_row = vim.fn.screenpos(code_win, vim.api.nvim_win_get_cursor(code_win)[1], 1).row
+if anchor_screen_row > 0 then
+  local want = geo.row + geo.height + 3 -- 0-based top of the box -> 1-based row after it
+  if anchor_screen_row ~= want then
+    fail(string.format('block box ends on screen row %d, but the anchor is on row %d', want - 1, anchor_screen_row))
+  end
+end
+
 -- ...and the block underneath must be blanked, or it draws through the window.
 if not render.block_suspended() then
   fail 'the block was not blanked while the prose window was open'
@@ -338,6 +357,26 @@ for _, position in ipairs { 'far', 'beside', 'cursor' } do
   end
 end
 require('tour').config.ui.position = 'inline'
+
+-- A step anchored to line 1 has to flip back below the anchor. Virtual lines
+-- above a line are drawn in the rows *before* it, and the first line of the
+-- buffer has none -- Neovim drops them without complaint, so the step would
+-- arrive with no prose at all.
+vim.fn.writefile({
+  vim.json.encode {
+    title = 'Top of file',
+    steps = { { file = 'src/stats.lua', line = 1, description = 'The very first line.' } },
+  },
+}, repo .. '/.tours/top.tour')
+tour.start 'top'
+local top_mark = inline_block()
+if not top_mark then
+  fail 'a step anchored to line 1 rendered no prose block'
+end
+if top_mark[4].virt_lines_above then
+  fail 'a step on line 1 kept its block above the anchor, where Neovim will not draw it'
+end
+tour.stop()
 
 -- Teardown must be total.
 local buffers = vim.api.nvim_list_bufs()

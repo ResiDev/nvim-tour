@@ -118,20 +118,27 @@ takes focus: you can keep editing while the prose is on screen.
 
 inline ~
                                                               *tour-inline*
-The default. The description is rendered as virtual lines directly beneath the
-anchored line, pushing the code below it down -- the way an inline image pushes
-text down in a word processor. It is adjacent to the step it describes, it
-covers nothing, and it scrolls with the buffer.
+The default. The description is rendered as virtual lines immediately above the
+anchored line, pushing the code down -- the way an inline image pushes text down
+in a word processor. It is adjacent to the step it describes, it covers nothing,
+and it scrolls with the buffer.
+
+Above rather than below, because an anchor is usually the head of something -- a
+function signature, a class, an `if`. Prose below the head wedges itself between
+the head and the body and splits the construct you are reading about; above it,
+it reads as an introduction and leaves the code whole. `ui.inline_side =
+'below'` restores the other side (|tour-config|).
 
 The buffer's text is never modified: the rows are `virt_lines` extmarks in the
 plugin's own namespace, and they vanish with |:TourStop|. >
 
-         7  vim.g.loaded_tour = true    1. Everything that runs at startup
+         5  local function complete()
+         6
             ╭─ Step 1/10 — Everything that runs at startup ──────────────╮
             │ This file, and only this file, is read when Neovim starts. │
             ╰──────────────────────────── ]t next  [t prev  q close ─────╯
+         7  vim.g.loaded_tour = true    1. Everything that runs at startup
          8
-         9  local function complete()
 <
 A subset of markdown is rendered: `code spans`, **bold**, *italics*, headings,
 list items, blockquotes and horizontal rules. Underscores are never treated as
@@ -439,6 +446,7 @@ Calling setup() is optional. Defaults: >
         style = 'card',
         border = 'rounded',
         position = 'inline',
+        inline_side = 'above',
         max_height = 0.4,
         highlight_code = true,
         winbar = false,
@@ -478,6 +486,11 @@ Calling setup() is optional. Defaults: >
 
     ui.position         'inline' (default), 'beside', 'far' or 'cursor'.
                         See |tour-placement|.
+
+    ui.inline_side      Which side of the anchor inline prose sits on:
+                        'above' (default) or 'below'. See |tour-inline| for why
+                        above is the default. Ignored unless `ui.position` is
+                        'inline'.
 
 ==============================================================================
 9. HIGHLIGHT GROUPS                                           *tour-highlights*

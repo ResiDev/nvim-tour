@@ -79,28 +79,35 @@ remember them.
 ### Where the prose goes
 
 By default it is **inline**: the description is rendered as virtual lines
-directly beneath the anchored line, pushing the code below it down the way an
-inline image pushes text down in a word processor. It is adjacent to the step it
+immediately above the anchored line, pushing the code down the way an inline
+image pushes text down in a word processor. It is adjacent to the step it
 describes, it covers nothing, and it scrolls with the buffer. The buffer's text
 is never modified — the rows are `virt_lines` extmarks.
 
 ```
-     7  vim.g.loaded_tour = true    1. Everything that runs at startup
+     5  local function complete()
+     6
         ╭─ Step 1/10 — Everything that runs at startup ────────────────────╮
         │ This file, and only this file, is read when Neovim starts.       │
         │                                                                  │
         │ It defines six commands whose bodies are require calls, so       │
         │ nothing else in the plugin is loaded until you actually run one. │
         ╰────────────────────────────────────── ]t next  [t prev  q close ─╯
+     7  vim.g.loaded_tour = true    1. Everything that runs at startup
      8
-     9  local function complete()
 ```
+
+Above rather than below, because an anchor is usually the *head* of something — a
+function signature, a class, an `if`. Prose below the head wedges itself between
+the head and the body and splits the construct you are reading about; above it,
+it reads as an introduction and leaves the code whole. `ui.inline_side = 'below'`
+puts it back on the other side.
 
 Four modes, via `float.position`:
 
 | Mode | |
 | --- | --- |
-| `inline` (default) | virtual lines under the anchor; the code flows around them |
+| `inline` (default) | virtual lines above the anchor; the code flows around them |
 | `beside` | a float to the right of the code, level with the step, when the widest line on screen leaves room — otherwise falls back to `far` |
 | `far` | a float pinned to the screen edge furthest from the step, with the code scrolled so the anchor sits mid-way through the uncovered region |
 | `cursor` | a float hugging the anchored range, flipping above/below |
@@ -325,6 +332,7 @@ require('tour').setup {
     style = 'card',      -- 'card' | 'rail' | 'plain'
     border = 'rounded',  -- 'rounded' | 'single' | 'double' | 'solid' | 'none'
     position = 'inline', -- 'inline' | 'beside' | 'far' | 'cursor'
+    inline_side = 'above', -- which side of the anchor inline prose sits on
     max_height = 0.4,    -- float height cap, as a fraction of the screen
     highlight_code = true,
   },
