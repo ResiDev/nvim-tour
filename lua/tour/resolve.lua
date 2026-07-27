@@ -1,0 +1,299 @@
+--- Step -> buffer position. Pure given the file's content.
+---
+--- The contract that matters: this module never returns a position it is not
+--- sure about. If a `pattern` fails to match, it returns an error -- it does not
+--- quietly fall back to `line`, because landing on the wrong line with confident
+--- prose attached is worse than saying "I lost this one".
+
+local M = {}
+
+---@class tour.Location
+---@field line integer       1-indexed
+---@field col integer        0-indexed byte column
+---@field end_line integer   1-indexed, inclusive
+---@field end_col integer    0-indexed byte column, exclusive
+---@field via 'pattern'|'selection'|'line'|'default'
+
+-- Characters that keep their regex meaning verbatim in Vim's very-magic mode.
+local VIM_PASSTHROUGH = { [')'] = true, ['|'] = true, ['^'] = true, ['$'] = true, ['.'] = true }
+-- Characters that mean something in very-magic mode and so must be escaped when
+-- the JS source intended them literally.
+local VIM_NEEDS_ESCAPE = '[{}%[%]<>=@%%&~/]'
+
+local CLASS_IN_COLLECTION = {
+  d = '0-9',
+  w = '0-9A-Za-z_',
+  s = ' \t',
+}
+
+--- Translate a `[...]` collection. JS and Vim agree on most of it; the shorthand
+--- classes are the exception.
+---@return string|nil consumed_vim_text, integer|nil next_index, string|nil err
+local function translate_collection(js, i)
+  local out = { '[' }
+  local j = i + 1
+  if js:sub(j, j) == '^' then
+    out[#out + 1] = '^'
+    j = j + 1
+  end
+  -- A `]` in first position is a literal in both flavours.
+  if js:sub(j, j) == ']' then
+    out[#out + 1] = '\\]'
+    j = j + 1
+  end
+  while j <= #js do
+    local c = js:sub(j, j)
+    if c == ']' then
+      out[#out + 1] = ']'
+      return table.concat(out), j + 1, nil
+    elseif c == '\\' then
+      local nx = js:sub(j + 1, j + 1)
+      if nx == '' then
+        return nil, nil, 'trailing backslash inside `[...]`'
+      elseif CLASS_IN_COLLECTION[nx] then
+        out[#out + 1] = CLASS_IN_COLLECTION[nx]
+      elseif nx == 'D' or nx == 'W' or nx == 'S' then
+        return nil, nil, string.format('unsupported inside `[...]`: \\%s (negated class)', nx)
+      elseif nx == 'n' or nx == 't' or nx == 'r' or nx == 'e' then
+        out[#out + 1] = '\\' .. nx
+      elseif nx == ']' or nx == '\\' or nx == '^' or nx == '-' then
+        out[#out + 1] = '\\' .. nx
+      else
+        -- `\.` `\/` and friends: the backslash is noise inside a collection.
+        out[#out + 1] = nx
+      end
+      j = j + 2
+    else
+      out[#out + 1] = c
+      j = j + 1
+    end
+  end
+  return nil, nil, 'unterminated `[` in pattern'
+end
+
+--- Translate a JS-flavoured regex into a Vim very-magic pattern.
+---
+--- Anything that cannot be translated faithfully is reported rather than
+--- approximated, for the same reason we do not fall back to `line`.
+---@param js string
+---@return string|nil vim_pattern, string|nil err
+function M.js_to_vim(js)
+  if type(js) ~= 'string' or js == '' then
+    return nil, 'pattern must be a non-empty string'
+  end
+
+  local out = {}
+  local i = 1
+  local n = #js
+
+  while i <= n do
+    local c = js:sub(i, i)
+
+    if c == '\\' then
+      local nx = js:sub(i + 1, i + 1)
+      if nx == '' then
+        return nil, 'trailing backslash in pattern'
+      elseif nx:match '[dDwWsS]' or nx == 'n' or nx == 't' or nx == 'r' or nx == 'e' then
+        out[#out + 1] = '\\' .. nx
+        i = i + 2
+      elseif nx == 'b' then
+        -- Vim has no single word-boundary atom; it has separate start/end ones.
+        local after = js:sub(i + 2, i + 2)
+        local before = js:sub(i - 1, i - 1)
+        if after:match '[%w_]' or after == '\\' or after == '[' then
+          out[#out + 1] = '<'
+        elseif before:match '[%w_]' or before == ')' or before == ']' then
+          out[#out + 1] = '>'
+        else
+          return nil, 'unsupported: \\b in a position with no Vim equivalent'
+        end
+        i = i + 2
+      elseif nx == 'B' then
+        return nil, 'unsupported: \\B (non-word-boundary)'
+      elseif nx:match '%d' then
+        return nil, string.format('unsupported: backreference \\%s', nx)
+      elseif nx:match '[uxcpPk]' then
+        return nil, string.format('unsupported escape: \\%s', nx)
+      else
+        out[#out + 1] = '\\' .. nx
+        i = i + 2
+      end
+    elseif c == '[' then
+      local chunk, next_i, err = translate_collection(js, i)
+      if not chunk then
+        return nil, err
+      end
+      out[#out + 1] = chunk
+      i = next_i
+    elseif c == '(' then
+      local head3 = js:sub(i, i + 2)
+      if head3 == '(?:' then
+        out[#out + 1] = '%('
+        i = i + 3
+      elseif js:sub(i, i + 1) == '(?' then
+        return nil, 'unsupported: lookaround / named group `' .. js:sub(i, i + 2) .. '`'
+      else
+        out[#out + 1] = '('
+        i = i + 1
+      end
+    elseif c == '*' or c == '+' or c == '?' then
+      local lazy = js:sub(i + 1, i + 1) == '?'
+      if lazy then
+        out[#out + 1] = (c == '*' and '{-}') or (c == '+' and '{-1,}') or '{-0,1}'
+        i = i + 2
+      else
+        out[#out + 1] = c
+        i = i + 1
+      end
+    elseif c == '{' then
+      local close = js:find('}', i + 1, true)
+      local spec = close and js:sub(i + 1, close - 1) or nil
+      if not spec or not spec:match '^%d*,?%d*$' or spec == '' or spec == ',' then
+        -- Not a quantifier; JS treats a stray `{` as a literal.
+        out[#out + 1] = '\\{'
+        i = i + 1
+      elseif js:sub(close + 1, close + 1) == '?' then
+        out[#out + 1] = '{-' .. spec .. '}'
+        i = close + 2
+      else
+        out[#out + 1] = '{' .. spec .. '}'
+        i = close + 1
+      end
+    elseif VIM_PASSTHROUGH[c] then
+      out[#out + 1] = c
+      i = i + 1
+    elseif c:match(VIM_NEEDS_ESCAPE) then
+      out[#out + 1] = '\\' .. c
+      i = i + 1
+    else
+      out[#out + 1] = c
+      i = i + 1
+    end
+  end
+
+  return table.concat(out), nil
+end
+
+--- Compile a JS-flavoured pattern into a `vim.regex` object.
+---@param js string
+---@return vim.regex|nil, string|nil
+function M.compile(js)
+  local vimpat, err = M.js_to_vim(js)
+  if not vimpat then
+    return nil, err
+  end
+  -- \C keeps matching case-sensitive regardless of the user's 'ignorecase'.
+  local ok, re = pcall(vim.regex, '\\v\\C' .. vimpat)
+  if not ok then
+    return nil, string.format('pattern is not translatable to a Vim regex (%s)', vimpat)
+  end
+  return re, nil
+end
+
+--- First line whose content matches. "First match wins" is the documented rule:
+--- a tour that means the third occurrence should say so with a more specific
+--- pattern, not rely on an index we would have to keep in sync.
+---@param js string
+---@param lines string[]
+---@return tour.Location|nil, string|nil
+function M.find_pattern(js, lines)
+  local re, err = M.compile(js)
+  if not re then
+    return nil, err
+  end
+  for lnum, line in ipairs(lines) do
+    local s, e = re:match_str(line)
+    if s then
+      return { line = lnum, col = s, end_line = lnum, end_col = e, via = 'pattern' }, nil
+    end
+  end
+  return nil, string.format('pattern did not match anything in this file: /%s/', js)
+end
+
+--- Resolve a step against the lines of its file.
+---
+--- Order: `pattern`, else `selection.start`, else `line`, else the top of the file.
+---@param step tour.Step
+---@param lines string[]
+---@return tour.Location|nil, string|nil
+function M.step(step, lines)
+  if type(lines) ~= 'table' then
+    return nil, 'no file content to resolve against'
+  end
+  local last = #lines
+  if last == 0 then
+    if step.pattern then
+      return nil, string.format('pattern did not match anything in this file: /%s/', step.pattern)
+    end
+    return { line = 1, col = 0, end_line = 1, end_col = 0, via = 'default' }, nil
+  end
+
+  if step.pattern then
+    return M.find_pattern(step.pattern, lines)
+  end
+
+  if step.selection then
+    local s, e = step.selection.start, step.selection.end_
+    if s.line > last then
+      return nil,
+        string.format('selection starts at line %d but the file has %d line%s', s.line, last, last == 1 and '' or 's')
+    end
+    local end_line = math.min(e.line, last)
+    -- CodeTour's `character` is 1-based; extmarks and cursors are 0-based.
+    local start_col = math.min(math.max(s.character - 1, 0), #lines[s.line])
+    local end_col = math.min(math.max(e.character - 1, 0), #lines[end_line])
+    if end_line < s.line or (end_line == s.line and end_col < start_col) then
+      return nil, 'selection ends before it starts'
+    end
+    return { line = s.line, col = start_col, end_line = end_line, end_col = end_col, via = 'selection' }, nil
+  end
+
+  if step.line then
+    if step.line > last then
+      return nil,
+        string.format('line %d is past the end of the file (%d line%s)', step.line, last, last == 1 and '' or 's')
+    end
+    return { line = step.line, col = 0, end_line = step.line, end_col = #lines[step.line], via = 'line' }, nil
+  end
+
+  return { line = 1, col = 0, end_line = 1, end_col = #lines[1], via = 'default' }, nil
+end
+
+--- Read a file as a list of lines. Impure; kept here so callers have one place
+--- to go from a step to a location.
+---@param path string
+---@return string[]|nil, string|nil
+function M.read_lines(path)
+  local stat = vim.uv.fs_stat(path)
+  if not stat then
+    return nil, 'file not found'
+  end
+  if stat.type == 'directory' then
+    return nil, 'path is a directory, not a file'
+  end
+  local fd, oerr = vim.uv.fs_open(path, 'r', 438)
+  if not fd then
+    return nil, tostring(oerr)
+  end
+  local data = vim.uv.fs_read(fd, stat.size, 0)
+  vim.uv.fs_close(fd)
+  if not data then
+    return nil, 'could not read file'
+  end
+  return vim.split((data:gsub('\r\n', '\n')), '\n', { plain = true }), nil
+end
+
+--- Resolve a step against a file on disk, rooted at `root`.
+---@param step tour.Step
+---@param root string
+---@return tour.Location|nil, string|nil
+function M.locate(step, root)
+  local path = root .. '/' .. (step.file:gsub('^%./', ''))
+  local lines, err = M.read_lines(path)
+  if not lines then
+    return nil, string.format('%s: %s', step.file, err)
+  end
+  return M.step(step, lines)
+end
+
+return M

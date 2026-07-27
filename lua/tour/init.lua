@@ -1,0 +1,147 @@
+--- tour.nvim -- play back guided, annotated walkthroughs of a codebase.
+---
+--- The plugin is a player. Tours are authored elsewhere (by you, or by an agent)
+--- as CodeTour-compatible `.tours/*.tour` files.
+---
+--- `setup()` is optional: every command works without it.
+
+local M = {}
+
+---@class tour.Config
+M.config = {
+  --- Directory holding `.tour` files, relative to the repo root.
+  tour_dir = '.tours',
+
+  --- Normal-mode mappings, active only while a tour is playing and restored on
+  --- `:TourStop`. Set any of them to `false` to leave the key alone.
+  ---@type table<string, string|false>
+  mappings = {
+    next = ']t',
+    prev = '[t',
+    close_float = 'q',
+    focus_float = false,
+  },
+
+  float = {
+    --- Any value `nvim_open_win` accepts. A number <= 1 is a fraction of
+    --- `&columns`; anything larger is a column count.
+    width = 64,
+    border = 'rounded',
+    --- Cap on the float's height, as a fraction of the screen.
+    max_height = 0.4,
+  },
+}
+
+--- Optional. Merges into the defaults.
+---@param opts table|nil
+function M.setup(opts)
+  M.config = vim.tbl_deep_extend('force', M.config, opts or {})
+  require('tour.render').setup_highlights()
+end
+
+----------------------------------------------------------------------
+-- Public API
+----------------------------------------------------------------------
+
+--- Start a tour. With no name, prompts with `vim.ui.select`.
+---@param name string|nil
+function M.start(name)
+  local session = require 'tour.session'
+  if name and name ~= '' then
+    return session.start_by_name(name)
+  end
+
+  local entries = session.discover()
+  if #entries == 0 then
+    return vim.notify(
+      string.format('[tour] no .tour files found in %s', session.tour_dir()),
+      vim.log.levels.WARN
+    )
+  end
+
+  local items, broken = {}, {}
+  for _, entry in ipairs(entries) do
+    local tour, err = session.load(entry.path)
+    if tour then
+      items[#items + 1] = tour
+    else
+      broken[#broken + 1] = err
+    end
+  end
+  for _, err in ipairs(broken) do
+    vim.notify('[tour] ' .. err, vim.log.levels.ERROR)
+  end
+  if #items == 0 then
+    return
+  end
+  if #items == 1 then
+    return session.start(items[1])
+  end
+
+  vim.ui.select(items, {
+    prompt = 'Tour:',
+    format_item = function(tour)
+      return string.format('%s  (%d steps)', tour.title, #tour.steps)
+    end,
+  }, function(choice)
+    if choice then
+      session.start(choice)
+    end
+  end)
+end
+
+function M.next()
+  require('tour.session').next()
+end
+
+function M.prev()
+  require('tour.session').prev()
+end
+
+---@param n integer
+function M.goto_step(n)
+  require('tour.session').goto_step(n)
+end
+
+function M.stop()
+  require('tour.session').stop()
+end
+
+--- Pick any step of the active tour and jump to it.
+function M.list()
+  local session = require 'tour.session'
+  local state = session.current()
+  if not state then
+    return vim.notify('[tour] no tour is active', vim.log.levels.WARN)
+  end
+  local items = {}
+  for i, step in ipairs(state.tour.steps) do
+    items[i] = { index = i, step = step }
+  end
+  vim.ui.select(items, {
+    prompt = state.tour.title .. ':',
+    format_item = function(item)
+      local label = item.step.title
+      if not label or label == '' then
+        label = (vim.split(item.step.description, '\n', { plain = true })[1] or ''):gsub('[`*_#]', '')
+      end
+      return string.format('%2d. %s  (%s)', item.index, vim.trim(label), item.step.file)
+    end,
+  }, function(choice)
+    if choice then
+      session.goto_step(choice.index)
+    end
+  end)
+end
+
+--- Names usable with `:Tour {name}`.
+---@return string[]
+function M.names()
+  local out = {}
+  for _, entry in ipairs(require('tour.session').discover()) do
+    out[#out + 1] = entry.name
+  end
+  return out
+end
+
+return M

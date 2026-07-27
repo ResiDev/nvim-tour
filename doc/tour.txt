@@ -1,0 +1,310 @@
+*tour.txt*  Guided, annotated walkthroughs of a codebase
+
+Author:   tour.nvim
+License:  MIT
+
+==============================================================================
+CONTENTS                                                         *tour-contents*
+
+    1. Introduction ......................... |tour-introduction|
+    2. Commands ............................. |tour-commands|
+    3. Mappings ............................. |tour-mappings|
+    4. Tour file format ..................... |tour-format|
+    5. Anchor resolution .................... |tour-anchors|
+    6. Patterns ............................. |tour-patterns|
+    7. Writing tours with an AI agent ....... |tour-authoring|
+    8. Configuration ........................ |tour-config|
+    9. Highlight groups ..................... |tour-highlights|
+   10. Lua API .............................. |tour-api|
+   11. Health .............................. |tour-health|
+
+==============================================================================
+1. INTRODUCTION                                              *tour* *tour.nvim*
+                                                          *tour-introduction*
+
+tour.nvim plays back guided walkthroughs of a codebase. A tour is a sequence
+of steps; each step is anchored to a file and a range and carries a paragraph
+of prose that appears when you arrive there.
+
+The plugin is a player, not an authoring tool. Tours are written by hand or by
+an AI agent as JSON files in `.tours/` (see |tour-authoring|). There is no
+tour-recording UI, by design.
+
+Tours use Microsoft CodeTour's file format, so the same files play in VS Code
+and JetBrains. See https://github.com/microsoft/codetour.
+
+Requires Neovim 0.10 or newer. No dependencies. Calling |tour.setup()| is
+optional.
+
+==============================================================================
+2. COMMANDS                                                     *tour-commands*
+
+                                                                       *:Tour*
+:Tour                   Pick a tour from the tour directory with
+                        |vim.ui.select()| and start at step 1. If only one
+                        tour exists it starts immediately.
+
+:Tour {name}            Start the tour whose file is {name}.tour. Also matches
+                        a tour's `title`. Completes on <Tab>.
+
+                                                                   *:TourNext*
+:TourNext               Go to the next step.
+
+                                                                   *:TourPrev*
+:TourPrev               Go to the previous step.
+
+                                                                   *:TourGoto*
+:TourGoto {n}           Jump to step {n} of the active tour.
+
+                                                                   *:TourList*
+:TourList               List every step of the active tour with
+                        |vim.ui.select()| and jump to the chosen one.
+
+                                                                   *:TourStop*
+:TourStop               End the tour. Removes all highlights, virtual text and
+                        mappings, and closes the float.
+
+==============================================================================
+3. MAPPINGS                                                     *tour-mappings*
+
+These exist only while a tour is active and are restored on |:TourStop|.
+
+    ]t      next step
+    [t      previous step
+    q       close the float, without ending the tour
+
+Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
+and put back when it stops, not merely deleted.
+
+Note that `q` shadows macro recording for the duration of a tour. Rebind or
+disable it with `mappings.close_float` if that bothers you (|tour-config|).
+
+The float never takes focus: you can keep editing while it is open, and it
+follows the anchored line as you scroll. It is placed above or below the
+anchored range so that it never covers the code it describes, and hides itself
+when the anchor scrolls out of view.
+
+==============================================================================
+4. TOUR FILE FORMAT                                               *tour-format*
+
+Tours live in `.tours/*.tour` under the repository root (the nearest ancestor
+directory containing `.git` or `.tours`). Each file is JSON: >
+
+    {
+      "$schema": "https://aka.ms/codetour-schema",
+      "title": "Where collection stats get computed",
+      "description": "Optional. Shown when the tour starts.",
+      "steps": [
+        {
+          "file": "convex/decks/resolve.ts",
+          "line": 125,
+          "title": "The wire",
+          "description": "`stats` ships **raw accumulators**."
+        },
+        {
+          "file": "src/components/Card.tsx",
+          "pattern": "const totals = decks\\.reduce",
+          "description": "Here's who."
+        }
+      ]
+    }
+<
+Tour fields ~
+
+    title           string, required
+    description     string, optional; shown when the tour starts
+    steps           array, required, must not be empty
+
+Step fields ~
+
+    file            string, required. Path relative to the repository root.
+    description     string, required. Markdown, rendered in the float.
+    title           string, optional. Shown in the float border and step list.
+    line            number, optional. 1-indexed.
+    pattern         string, optional. See |tour-patterns|.
+    selection       object, optional: >
+                        {"start": {"line": 3, "character": 5},
+                         "end":   {"line": 4, "character": 2}}
+<                   Both `line` and `character` are 1-based, per CodeTour.
+
+Other CodeTour fields (`ref`, `isPrimary`, `commands`, `shellCommands`,
+`view`, `nextTour`, `when`, `stepMarker`) are ignored rather than rejected, so
+a tour written for VS Code still plays here. Steps anchored by `directory` or
+`uri` instead of `file` are reported as unsupported.
+
+A malformed tour produces a message naming the offending step, never a stack
+trace. For example: >
+
+    [tour] api.tour: step 4: missing required field `file`
+<
+==============================================================================
+5. ANCHOR RESOLUTION                                             *tour-anchors*
+
+A step's position is resolved in this order:
+
+    1. `pattern`, if present
+    2. `selection.start`, if present
+    3. `line`, if present
+    4. the top of the file
+
+                                                          *tour-broken-steps*
+If `pattern` is present but matches nothing, the step does NOT fall back to
+`line`. The step is marked broken: the cursor does not move, the float
+explains what failed, and the anchored line is highlighted with |hl-TourBroken|
+instead. Use `]t` to skip past it.
+
+This is deliberate. A tour that silently lands on the wrong line while showing
+confident prose about it is worse than no tour at all.
+
+The same applies to a `line` past the end of the file, a `selection` starting
+past the end of the file, a missing file, and a `pattern` that cannot be
+translated to a Vim regex.
+
+Steps are resolved against the buffer, not the file on disk, so a `pattern`
+step still lands correctly after you insert lines above it without saving.
+
+==============================================================================
+6. PATTERNS                                                     *tour-patterns*
+
+`pattern` is a JavaScript-flavoured regular expression, as in CodeTour. It is
+translated into Vim's very-magic syntax (see |/\v|) and matched against each
+line of the file, top to bottom.
+
+                                                        *tour-first-match*
+The first matching line wins. To target the third occurrence of something,
+write a more specific pattern; there is no occurrence index.
+
+Patterns are matched against one line at a time; a pattern that spans a line
+break will not match.
+
+Matching is always case-sensitive, regardless of 'ignorecase'.
+
+Supported ~
+    literals and escaped metacharacters       `decks\.reduce`
+    character classes                         `[a-z_]+`  `[\w]+`
+    shorthand classes                         `\d \w \s \D \W \S`
+    groups and non-capturing groups           `(a|b)`  `(?:ab)`
+    alternation                               `|`
+    quantifiers, greedy and lazy              `* + ? {2,5} *? +?`
+    anchors                                   `^ $ \b`
+
+Refused ~
+    lookahead and lookbehind                  `(?=…)` `(?!…)` `(?<=…)`
+    named groups                              `(?<name>…)`
+    backreferences                            `\1`
+    non-word-boundary                         `\B`
+    unicode and hex escapes                   `A` `\x41`
+
+Refused constructs mark the step broken with an explanation rather than being
+approximated, for the reason given in |tour-broken-steps|.
+
+==============================================================================
+7. WRITING TOURS WITH AN AI AGENT                              *tour-authoring*
+
+The README carries a copy-pasteable instruction block for a `CLAUDE.md` or
+equivalent. Its substance:
+
+- Order the steps as an argument, not as a file listing. Each step should be
+  where it is because the previous one made it the next question.
+- Each `description` should say what changed in the reader's understanding,
+  not describe the code already on screen. If a description would survive
+  being pasted under a different step, it needs rewriting.
+- Prefer `pattern` over `line`: line numbers rot on the next edit.
+- Give every step a `title`.
+- 5-12 steps.
+- Verify every anchor with `:checkhealth tour` before trusting the tour.
+
+==============================================================================
+8. CONFIGURATION                                                  *tour-config*
+
+                                                               *tour.setup()*
+Calling setup() is optional. Defaults: >
+
+    require('tour').setup {
+      tour_dir = '.tours',
+      mappings = {
+        next = ']t',
+        prev = '[t',
+        close_float = 'q',
+        focus_float = false,
+      },
+      float = {
+        width = 64,
+        border = 'rounded',
+        max_height = 0.4,
+      },
+    }
+<
+    tour_dir            Directory holding `.tour` files, relative to the
+                        repository root.
+
+    mappings            Normal-mode keys, active only during a tour. Set any
+                        to `false` to leave that key alone. `focus_float`
+                        moves the cursor into the float so a long description
+                        can be scrolled; it is unmapped by default.
+
+    float.width         Column count. A value <= 1 is treated as a fraction of
+                        'columns'.
+
+    float.border        Any value |nvim_open_win()| accepts for `border`.
+
+    float.max_height    Maximum float height as a fraction of the screen.
+                        Longer descriptions scroll.
+
+==============================================================================
+9. HIGHLIGHT GROUPS                                           *tour-highlights*
+
+All are defined with `default = true`, so a colorscheme's definitions win.
+
+                                                             *hl-TourHighlight*
+TourHighlight       The step's range.               Links to |hl-Search|
+                                                              *hl-TourVirtText*
+TourVirtText        The one-line summary pinned to  Links to |hl-Comment|
+                    the end of the anchored line.
+                                                                *hl-TourBroken*
+TourBroken          A step whose anchor did not     Links to
+                    resolve.                        DiagnosticVirtualTextError
+                                                                 *hl-TourFloat*
+TourFloat           Float background.               Links to |hl-NormalFloat|
+                                                           *hl-TourFloatBorder*
+TourFloatBorder     Float border.                   Links to |hl-FloatBorder|
+                                                                 *hl-TourTitle*
+TourTitle           Float title.                    Links to |hl-FloatTitle|
+
+==============================================================================
+10. LUA API                                                          *tour-api*
+
+>lua
+    local tour = require('tour')
+
+    tour.start()          -- prompt, then start
+    tour.start('api')     -- start .tours/api.tour
+    tour.next()
+    tour.prev()
+    tour.goto_step(3)
+    tour.list()
+    tour.stop()
+    tour.names()          -- string[] of available tour names
+<
+The internal modules are stable enough to build on:
+
+    tour.parse            JSON -> validated tour. Pure.
+                          `parse.tour(json) -> tour|nil, err`
+    tour.resolve          Step -> position. Pure given file content.
+                          `resolve.step(step, lines) -> loc|nil, err`
+                          `resolve.js_to_vim(pattern) -> vimpat|nil, err`
+    tour.render           Floats, extmarks, virtual text.
+    tour.session          Active tour state and navigation.
+
+==============================================================================
+11. HEALTH                                                        *tour-health*
+
+>vim
+    :checkhealth tour
+<
+Reports the Neovim version, the tour directory it found, how many tour files
+parsed, and any that failed validation. It also resolves every anchor of every
+tour, so a `pattern` that has rotted since the tour was written is reported as
+a warning here rather than discovered halfway through a walkthrough.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

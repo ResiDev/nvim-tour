@@ -1,0 +1,68 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "How tour.nvim plays a tour",
+  "description": "A tour of the plugin's own source, following one keypress from :Tour to the float on screen.",
+  "isPrimary": true,
+  "steps": [
+    {
+      "file": "plugin/tour.lua",
+      "pattern": "vim\\.g\\.loaded_tour = true",
+      "title": "Everything that runs at startup",
+      "description": "This file, and only this file, is read when Neovim starts.\n\nIt defines six commands whose bodies are `require` calls, so nothing else in the plugin is loaded until you actually run one. That is the entire startup cost: one guard variable and six command definitions."
+    },
+    {
+      "file": "lua/tour/init.lua",
+      "pattern": "function M\\.start\\(name\\)",
+      "title": "`:Tour` with no argument",
+      "description": "So `:Tour` lands here.\n\nThe important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, reports the ones that failed, and hands a validated tour to the session. Choosing is separated from playing."
+    },
+    {
+      "file": "lua/tour/parse.lua",
+      "pattern": "local function validate_step",
+      "title": "Where a bad tour file dies",
+      "description": "Parsing is the last point where a malformed tour can be caught cheaply, so this is where the strictness lives.\n\nEvery failure carries the step index — `step 4: missing required field 'file'` — because the author's next move is to open the JSON and fix that step. A stack trace would not tell them which one."
+    },
+    {
+      "file": "lua/tour/resolve.lua",
+      "pattern": "function M\\.step\\(step, lines\\)",
+      "title": "The rule the whole plugin is built around",
+      "description": "This function decides where a step points, and it is pure: a step plus the file's lines, nothing else.\n\nRead the order — `pattern`, then `selection`, then `line`. Now read what happens when `pattern` fails: it returns an error. It does **not** try `line` next.\n\nThat is deliberate. A tour that silently lands on the wrong line while showing confident prose about it is worse than no tour at all."
+    },
+    {
+      "file": "lua/tour/resolve.lua",
+      "pattern": "function M\\.js_to_vim",
+      "title": "The awkward part",
+      "description": "CodeTour's `pattern` is a JavaScript regex. Lua patterns cannot express it, and taking a regex dependency was off the table.\n\nSo patterns are translated into Vim's very-magic syntax, which is close enough to JS that most real patterns pass through nearly unchanged.\n\nNote what happens on a construct with no faithful Vim equivalent — lookahead, backreferences, `\\B`. It refuses. Same principle as the step above: an approximate translation would match the wrong thing silently."
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "pattern": "function M\\.goto_step",
+      "title": "Arriving somewhere",
+      "description": "This is the only function that moves you.\n\nIt resolves against the *buffer*, not the file on disk, which is why a `pattern` step still lands correctly after you have inserted ten lines above it without saving.\n\nAnd when resolution fails, look at what it does not do: no cursor movement. The float appears where you already are, saying which anchor broke."
+    },
+    {
+      "file": "lua/tour/render.lua",
+      "pattern": "local function geometry",
+      "title": "Why the float is not a trap",
+      "description": "The main UX risk in a plugin like this is a window that steals focus and has to be dismissed before you can type.\n\nThree decisions avoid it: the float is opened with `false` for `enter`, so focus never leaves your code; this function flips it above or below the anchor so it never covers the lines it is describing; and it hides itself rather than hovering when the anchor scrolls away.\n\nYou can keep editing the whole time."
+    },
+    {
+      "file": "lua/tour/render.lua",
+      "pattern": "function M\\.summary",
+      "title": "What survives the float closing",
+      "description": "Because the float is disposable, something has to remain once you press `q`.\n\nThis builds the one-line virtual text pinned to the end of the anchored line — the step number and its title — so a step you are still working through stays marked while you read the code around it."
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "pattern": "function M\\.stop",
+      "title": "Leaving no trace",
+      "description": "The corollary of touching mappings, autocmds, extmarks and a float: all four have to come back off.\n\n`]t` and `[t` shadow Neovim's built-in tag-navigation mappings while a tour runs, so they are saved on start and restored here — not merely deleted."
+    },
+    {
+      "file": "lua/tour/health.lua",
+      "pattern": "local unresolved = \\{\\}",
+      "title": "Checking a tour before you trust it",
+      "description": "One last thing, and the reason `resolve` is pure.\n\nValidation only proves a tour file is well-formed JSON. `:checkhealth tour` goes further and resolves every anchor in every tour, so a `pattern` that has rotted since the tour was written shows up as a warning here rather than as a surprise halfway through a walkthrough."
+    }
+  ]
+}
