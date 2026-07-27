@@ -8,13 +8,13 @@
       "file": "plugin/tour.lua",
       "pattern": "vim\\.g\\.loaded_tour = true",
       "title": "Everything that runs at startup",
-      "description": "This file, and only this file, is read when Neovim starts.\n\nIt defines the commands, and every one of their bodies is a `require` call, so nothing else in the plugin is loaded until you actually run one. That is the entire startup cost: one guard variable and a handful of command definitions.\n\nTry it: press `<CR>` to jump straight to [the resolver](lua/tour/resolve.lua), or `gO` to step inside this block, where `gf` works on a bare path like lua/tour/parse.lua."
+      "description": "This file, and only this file, is read when Neovim starts.\n\nIt defines the commands, and every one of their bodies is a `require` call, so nothing else in the plugin is loaded until you actually run one. That is the entire startup cost: one guard variable and a handful of command definitions.\n\nTry it: press **Enter** to jump straight to [the resolver](lua/tour/resolve.lua), or **gO** to step inside this block — then `gf` or Enter on any link follows it, and you can search and yank like any buffer."
     },
     {
       "file": "lua/tour/init.lua",
       "symbol": "M.start",
       "title": "`:Tour` with no argument",
-      "description": "So `:Tour` lands here.\n\nThe important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, reports the ones that failed, and hands a validated tour to the session. Choosing is separated from playing.\n\nNote how this step is anchored, too — `\"symbol\": \"M.start\"` rather than a line number or a regex. More on that in [step 6](#6) — press `<CR>` to jump there."
+      "description": "So `:Tour` lands here.\n\nThe important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, reports the ones that failed, and hands a validated tour to the session. Choosing is separated from playing.\n\nNote how this step is anchored, too — `\"symbol\": \"M.start\"` rather than a line number or a regex. More on that in [step 6](#6) — press **Enter** to jump there."
     },
     {
       "file": "lua/tour/parse.lua",

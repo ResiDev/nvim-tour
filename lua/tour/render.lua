@@ -259,6 +259,21 @@ end
 --- The `]t next  [t prev  q close` hint along the bottom border, built from the
 --- mappings that are actually live.
 ---@return string|nil
+--- `<CR>` is Vim notation, not something a reader should have to decode.
+local KEY_LABELS = {
+  ['<cr>'] = 'Enter',
+  ['<esc>'] = 'Esc',
+  ['<tab>'] = 'Tab',
+  ['<space>'] = 'Space',
+  ['<bs>'] = 'Backspace',
+}
+
+---@param lhs string
+---@return string
+function M.key_label(lhs)
+  return KEY_LABELS[lhs:lower()] or lhs
+end
+
 function M.footer()
   local maps = config().mappings
   local order = {
@@ -272,7 +287,7 @@ function M.footer()
   for _, entry in ipairs(order) do
     local lhs = maps[entry[1]]
     if lhs and lhs ~= '' then
-      parts[#parts + 1] = string.format('%s %s', lhs, entry[2])
+      parts[#parts + 1] = string.format('%s %s', M.key_label(lhs), entry[2])
     end
   end
   if #parts == 0 then
@@ -487,7 +502,7 @@ function M.open_prose_window(opts)
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
     title = ' ' .. vim.trim(opts.title) .. ' ',
     title_pos = 'left',
-    footer = ' gf / <CR> follow   q close ',
+    footer = ' Enter / gf follow   q close ',
     footer_pos = 'right',
   })
   vim.wo[win].wrap = true
@@ -525,18 +540,36 @@ function M.open_prose_window(opts)
     vim.keymap.set('n', lhs, close, { buffer = buf, nowait = true, desc = 'tour: close prose window' })
   end
 
-  -- `<CR>` follows a markdown link the cursor is inside; `gf` still works on a
-  -- bare path anywhere in the text, courtesy of 'path'.
-  vim.keymap.set('n', '<CR>', function()
+  -- Both `<CR>` and `gf` follow whatever is under the cursor. Plain `gf` is not
+  -- enough on its own: on `[the parser](path.lua)` it grabs `<cfile>`, which is
+  -- the word `the`, not the target.
+  local function follow_under_cursor()
     local cursor = vim.api.nvim_win_get_cursor(win)
     local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ''
     local target = require('tour.inline').link_at(line, cursor[2])
+
     if not target then
-      return vim.notify('[tour] no link under the cursor (try gf on a path)', vim.log.levels.INFO)
+      -- Not inside a link: fall back to the bare path under the cursor.
+      local cfile = vim.fn.expand '<cfile>'
+      if cfile ~= '' and vim.uv.fs_stat(opts.root .. '/' .. cfile) then
+        target = cfile
+      end
+    end
+
+    if not target then
+      return vim.notify('[tour] nothing to follow under the cursor', vim.log.levels.INFO)
     end
     close()
     opts.on_follow(target)
-  end, { buffer = buf, nowait = true, desc = 'tour: follow link under cursor' })
+  end
+
+  for _, lhs in ipairs { '<CR>', 'gf', 'gx' } do
+    vim.keymap.set('n', lhs, follow_under_cursor, {
+      buffer = buf,
+      nowait = true,
+      desc = 'tour: follow the link or path under the cursor',
+    })
+  end
 
   return win
 end

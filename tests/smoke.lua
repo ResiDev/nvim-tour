@@ -302,7 +302,7 @@ end
 
 -- The footer has to advertise the newer controls too.
 local hints = require('tour.render').footer()
-for _, key in ipairs { ']t', '[t', '<CR>', 'gO', 'q' } do
+for _, key in ipairs { ']t', '[t', 'Enter', 'gO', 'q' } do
   if not hints:find(key, 1, true) then
     fail(string.format('footer does not mention %s (got %q)', key, hints))
   end

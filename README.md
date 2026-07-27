@@ -65,7 +65,7 @@ While a tour is active:
 | `]t` | next step |
 | `[t` | previous step |
 | `q` | dismiss the prose, without ending the tour |
-| `<CR>` | follow a link in the current step |
+| `Enter` | follow a link in the current step |
 | `gO` | open the prose in a window you can enter |
 
 These three are set on start and **restored** on `:TourStop` — including
@@ -191,7 +191,7 @@ sensible fallback in another editor.
 
 ### Links
 
-`[label](target)` in a description renders as just the label. `<CR>` (or
+`[label](target)` in a description renders as just the label. `Enter` (or
 `:TourFollow`) follows it; with several links in a step you get a picker.
 
 You cannot put a cursor **in** the inline prose — it is virtual text, so there

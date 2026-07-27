@@ -96,6 +96,7 @@ These exist only while a tour is active and are restored on |:TourStop|.
     [t      previous step
     q       dismiss the prose, without ending the tour
     <CR>    follow a link in the current step (|tour-links|)
+            shown as `Enter` in the on-screen hints
     gO      open the prose in a window you can enter (|tour-open|)
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
@@ -326,8 +327,10 @@ position, same width, same height -- so it reads as stepping into the prose
 rather than opening something else somewhere else. 'path' is set to the
 repository root so that repo-relative paths resolve. Inside it:
 
-    gf          open the file under the cursor
-    <CR>        follow the markdown link the cursor is inside
+    gf, <CR>    follow the markdown link the cursor is inside, or the bare
+                path under it. Plain `gf` is not enough by itself: on
+                `[label](target)` it would take `<cfile>`, which is a word
+                of the label rather than the target.
     q, <Esc>    close and return to the code
 
 Everything else is a normal buffer: search it, yank from it, page through it.
