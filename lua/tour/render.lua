@@ -25,6 +25,9 @@ function M.setup_highlights()
     TourFloatBorder = 'FloatBorder',
     TourTitle = 'FloatTitle',
     TourFooter = 'Comment',
+    TourBold = 'Bold',
+    TourItalic = 'Italic',
+    TourCode = 'Special',
   }
   for name, target in pairs(links) do
     vim.api.nvim_set_hl(0, name, { link = target, default = true })
@@ -39,6 +42,9 @@ end
 function M.clear(bufnr)
   if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
     vim.api.nvim_buf_clear_namespace(bufnr, M.ns, 0, -1)
+    if M.block_buf() == bufnr then
+      M.forget_block()
+    end
   end
 end
 
@@ -147,6 +153,10 @@ end
 -- The float
 ----------------------------------------------------------------------
 
+local function code_win_buf(win)
+  return vim.api.nvim_win_get_buf(win)
+end
+
 --- Screen row of a buffer line in `win`, 1-based, or 0 if it is off screen.
 ---
 --- `screenpos()` needs an up-to-date screen and returns 0 when called in the
@@ -211,8 +221,28 @@ local function geometry(code_win, loc, width, height, side)
       height = math.max(1, (below and space_below or space_above) - 2)
     end
     row = below and (end_row + 1) or (anchor_row - 2 - height)
+  elseif config().float.position == 'beside' then
+    -- Sit to the right of the code, level with the anchored line, if the widest
+    -- line currently on screen leaves room. Adjacent *and* covering nothing.
+    local info = vim.fn.getwininfo(code_win)[1]
+    local win_left = vim.fn.win_screenpos(code_win)[2]
+    local text_width = 0
+    local lines = vim.api.nvim_buf_get_lines(code_win_buf(code_win), info.topline - 1, info.botline, false)
+    for _, l in ipairs(lines) do
+      text_width = math.max(text_width, vim.fn.strdisplaywidth(l))
+    end
+    local col = win_left - 1 + info.textoff + text_width + 2
+    if col + width + 2 <= vim.o.columns and anchor_row > 0 then
+      row = math.max(0, math.min(anchor_row - 1, bottom_limit - height - 1))
+      return { relative = 'editor', row = row, col = col, width = width, height = height }, 'beside'
+    end
+    -- Not enough room; fall through to the far edge rather than overlapping.
+    if not side then
+      side = (anchor_row > 0 and anchor_row <= bottom_limit / 2) and 'bottom' or 'top'
+    end
+    row = side == 'bottom' and (bottom_limit - height - 1) or 1
   else
-    -- Default: get out of the way. Pin the float to whichever edge of the screen
+    -- Pin the float to whichever edge of the screen
     -- is furthest from the anchored line, so the code around the step -- which
     -- is the code you actually need to read -- stays uncovered. The side is
     -- chosen once per step and then held, so scrolling never makes it hop.
@@ -236,13 +266,13 @@ end
 --- The `]t next  [t prev  q close` hint along the bottom border, built from the
 --- mappings that are actually live.
 ---@return string|nil
-local function footer()
+function M.footer()
   local maps = config().mappings
   local order = {
     { 'next', 'next' },
     { 'prev', 'prev' },
-    { 'focus_float', 'scroll' },
-    { 'close_float', 'close' },
+    { 'focus', 'scroll' },
+    { 'dismiss', 'close' },
   }
   local parts = {}
   for _, entry in ipairs(order) do
@@ -313,7 +343,7 @@ function M.reposition()
   geo.title = float.title
   geo.title_pos = 'left'
   geo.border = config().float.border
-  geo.footer = footer()
+  geo.footer = M.footer()
   geo.footer_pos = geo.footer and 'right' or nil
   pcall(vim.api.nvim_win_set_config, float.win, geo)
 end
@@ -369,7 +399,7 @@ function M.open_float(opts)
   geo.border = cfg.border
   geo.title = opts.title
   geo.title_pos = 'left'
-  geo.footer = footer()
+  geo.footer = M.footer()
   geo.footer_pos = geo.footer and 'right' or nil
   geo.noautocmd = true
   -- Focusable so `<C-w>w` can reach it to scroll long prose, but we never move
@@ -408,6 +438,114 @@ function M.focus_float()
     return true
   end
   return false
+end
+
+----------------------------------------------------------------------
+-- Inline prose (virt_lines)
+----------------------------------------------------------------------
+
+--- Buffer and extmark id of the inline block, so it can be dismissed on its own.
+---@type { buf: integer?, id: integer? }
+local block = {}
+
+function M.inline_is_open()
+  return block.id ~= nil and block.buf ~= nil and vim.api.nvim_buf_is_valid(block.buf)
+end
+
+--- Buffer currently holding the inline block, if any.
+function M.block_buf()
+  return block.buf
+end
+
+--- Drop the bookkeeping without deleting the extmark -- for when the whole
+--- namespace has already been cleared out from under it.
+function M.forget_block()
+  block = {}
+end
+
+function M.close_inline()
+  if M.inline_is_open() then
+    pcall(vim.api.nvim_buf_del_extmark, block.buf, M.ns, block.id)
+  end
+  block = {}
+end
+
+--- Attach the step's prose below the anchored line as virtual lines, pushing the
+--- code below it down.
+---@param opts tour.FloatOpts
+local function open_inline(opts)
+  M.close_inline()
+  local cfg = config().float
+  local bufnr = vim.api.nvim_win_get_buf(opts.code_win)
+
+  local body = opts.broken and (('> ' .. opts.broken) .. '\n\n---\n\n' .. opts.body) or opts.body
+
+  -- Sit under the anchored code rather than hard against the gutter, but do not
+  -- indent so far that the prose is squeezed.
+  local win_width = vim.api.nvim_win_get_width(opts.code_win) - vim.fn.getwininfo(opts.code_win)[1].textoff
+  local indent_w = math.min(opts.loc.col, math.max(0, math.floor(win_width / 4)))
+
+  local width = cfg.width
+  if width <= 1 then
+    width = math.floor(vim.o.columns * width)
+  end
+  width = math.max(20, math.min(width, win_width - indent_w - 4))
+
+  local lines = require('tour.inline').build {
+    title = opts.title,
+    body = body,
+    footer = M.footer(),
+    width = width,
+    indent = string.rep(' ', indent_w),
+    border = type(cfg.border) == 'string' and cfg.border or 'rounded',
+  }
+
+  local row = math.min(opts.loc.end_line, vim.api.nvim_buf_line_count(bufnr)) - 1
+  local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, row, 0, {
+    virt_lines = lines,
+    virt_lines_above = false,
+    priority = 120,
+  })
+  if ok then
+    block = { buf = bufnr, id = id }
+    -- Make sure the whole block fits on screen: with the anchor centred, a tall
+    -- block would run off the bottom.
+    local height = #lines + 1
+    local win_height = vim.api.nvim_win_get_height(opts.code_win)
+    if height + 2 < win_height then
+      pcall(vim.api.nvim_win_call, opts.code_win, function()
+        local top = math.max(1, opts.loc.line - math.max(2, math.floor((win_height - height) / 2)))
+        vim.fn.winrestview { topline = top }
+      end)
+    end
+  end
+end
+
+----------------------------------------------------------------------
+-- Mode dispatch
+----------------------------------------------------------------------
+
+--- Show a step's prose, in whichever style is configured.
+---@param opts tour.FloatOpts
+function M.show(opts)
+  if config().float.position == 'inline' then
+    M.close_float()
+    open_inline(opts)
+  else
+    M.close_inline()
+    M.open_float(opts)
+  end
+end
+
+--- Hide the prose without ending the tour. The highlight and the one-line
+--- summary stay, so you can still see where you are.
+function M.dismiss()
+  M.close_float()
+  M.close_inline()
+end
+
+function M.is_open()
+  return M.float_is_open() or M.inline_is_open()
 end
 
 --- The window the float is anchored to, if any.

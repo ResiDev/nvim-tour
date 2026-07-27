@@ -50,21 +50,46 @@ While a tour is active:
 | --- | --- |
 | `]t` | next step |
 | `[t` | previous step |
-| `q` | close the float, without ending the tour |
+| `q` | dismiss the prose, without ending the tour |
 
 These three are set on start and **restored** on `:TourStop` — including
 Neovim's built-in `]t` / `[t` tag mappings, which are saved and put back rather
 than deleted. `q` shadows macro recording for the duration of a tour; if you
 record macros reflexively, rebind or disable it (see Configuration).
 
-The keys are also printed along the float's bottom border, so you do not have to
+The keys are printed along the bottom border of the prose, so you do not have to
 remember them.
 
-The float never takes focus — you can keep editing while it is open. By default
-it is pinned to whichever screen edge is furthest from the step, and the code is
-scrolled so the anchored line sits in the middle of what the float is *not*
-covering. The point is to be able to read around the step, not just at it. Set
-`float.position = 'cursor'` if you would rather it hug the anchored range.
+### Where the prose goes
+
+By default it is **inline**: the description is rendered as virtual lines
+directly beneath the anchored line, pushing the code below it down the way an
+inline image pushes text down in a word processor. It is adjacent to the step it
+describes, it covers nothing, and it scrolls with the buffer. The buffer's text
+is never modified — the rows are `virt_lines` extmarks.
+
+```
+     7  vim.g.loaded_tour = true    1. Everything that runs at startup
+        ╭─ Step 1/10 — Everything that runs at startup ────────────────────╮
+        │ This file, and only this file, is read when Neovim starts.       │
+        │                                                                  │
+        │ It defines six commands whose bodies are require calls, so       │
+        │ nothing else in the plugin is loaded until you actually run one. │
+        ╰────────────────────────────────────── ]t next  [t prev  q close ─╯
+     8
+     9  local function complete()
+```
+
+Four modes, via `float.position`:
+
+| Mode | |
+| --- | --- |
+| `inline` (default) | virtual lines under the anchor; the code flows around them |
+| `beside` | a float to the right of the code, level with the step, when the widest line on screen leaves room — otherwise falls back to `far` |
+| `far` | a float pinned to the screen edge furthest from the step, with the code scrolled so the anchor sits mid-way through the uncovered region |
+| `cursor` | a float hugging the anchored range, flipping above/below |
+
+No mode ever takes focus — you can keep editing while the prose is on screen.
 
 ## The `.tour` format
 
@@ -193,26 +218,29 @@ require('tour').setup {
   mappings = {
     next = ']t',
     prev = '[t',
-    close_float = 'q',
-    focus_float = false, -- e.g. '<leader>tf', to scroll a long description
+    dismiss = 'q',
+    focus = false, -- e.g. '<leader>tf', to scroll a long float
   },
   float = {
     width = 64,        -- columns; a value <= 1 is a fraction of &columns
     border = 'rounded',
     max_height = 0.4,  -- fraction of the screen
-    position = 'far',  -- 'far' pins it to the screen edge furthest from the
-                       -- step; 'cursor' hugs the anchored range instead
+    position = 'inline', -- 'inline' | 'beside' | 'far' | 'cursor'
   },
 }
 ```
 
-Set any mapping to `false` to leave that key alone. The float's footer lists
-whichever mappings are enabled, so disabling one removes it from the hint.
+Set any mapping to `false` to leave that key alone. The footer lists whichever
+mappings are enabled, so disabling one removes it from the hint.
+
+`float.width`, `float.border` and `float.max_height` apply to the inline block
+too — border style included, so `border = 'double'` gets you a double-ruled box.
 
 Highlight groups, all `default`-linked so your colorscheme wins:
 `TourHighlight` (→ `Search`), `TourVirtText` (→ `Comment`), `TourBroken`
 (→ `DiagnosticVirtualTextError`), `TourFloat`, `TourFloatBorder`, `TourTitle`,
-`TourFooter` (→ `Comment`).
+`TourFooter` (→ `Comment`), and for markdown in the inline block, `TourBold`,
+`TourItalic` and `TourCode`.
 
 ## Development
 

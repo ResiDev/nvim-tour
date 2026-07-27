@@ -9,6 +9,7 @@ CONTENTS                                                         *tour-contents*
     1. Introduction ......................... |tour-introduction|
     2. Commands ............................. |tour-commands|
     3. Mappings ............................. |tour-mappings|
+       Where the prose goes ................. |tour-placement|
     4. Tour file format ..................... |tour-format|
     5. Anchor resolution .................... |tour-anchors|
     6. Patterns ............................. |tour-patterns|
@@ -71,31 +72,66 @@ These exist only while a tour is active and are restored on |:TourStop|.
 
     ]t      next step
     [t      previous step
-    q       close the float, without ending the tour
+    q       dismiss the prose, without ending the tour
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
 and put back when it stops, not merely deleted.
 
 Note that `q` shadows macro recording for the duration of a tour. Rebind or
-disable it with `mappings.close_float` if that bothers you (|tour-config|).
+disable it with `mappings.dismiss` if that bothers you (|tour-config|).
 
-The active mappings are printed along the float's bottom border, so the
+The active mappings are printed along the bottom border of the prose, so the
 controls do not have to be memorised. Disabling a mapping removes it from the
 hint.
 
-                                                            *tour-float-placement*
-The float never takes focus: you can keep editing while it is open. With the
-default `float.position = 'far'` it is pinned to whichever screen edge is
-furthest from the anchored line, and the code is scrolled so that the anchor
-sits in the middle of the region the float is not covering -- so there is as
-much context as possible on both sides of the step.
+==============================================================================
+WHERE THE PROSE GOES                                        *tour-placement*
 
-The edge is chosen once per step and then held, so scrolling never makes the
-float hop from one side of the screen to the other.
+Four styles, chosen with `float.position` (|tour-config|). None of them ever
+takes focus: you can keep editing while the prose is on screen.
 
-With `float.position = 'cursor'` the float hugs the anchored range instead,
-flipping above or below it depending on the space available, and hides itself
-when the anchor scrolls out of view.
+inline ~
+                                                              *tour-inline*
+The default. The description is rendered as virtual lines directly beneath the
+anchored line, pushing the code below it down -- the way an inline image pushes
+text down in a word processor. It is adjacent to the step it describes, it
+covers nothing, and it scrolls with the buffer.
+
+The buffer's text is never modified: the rows are `virt_lines` extmarks in the
+plugin's own namespace, and they vanish with |:TourStop|. >
+
+         7  vim.g.loaded_tour = true    1. Everything that runs at startup
+            ╭─ Step 1/10 — Everything that runs at startup ──────────────╮
+            │ This file, and only this file, is read when Neovim starts. │
+            ╰──────────────────────────── ]t next  [t prev  q close ─────╯
+         8
+         9  local function complete()
+<
+A subset of markdown is rendered: `code spans`, **bold**, *italics*, headings,
+list items, blockquotes and horizontal rules. Underscores are never treated as
+emphasis, because `snake_case` and `virt_text` are far more common than
+italics in the prose these tours carry. Fenced code blocks are shown verbatim
+with the fences removed.
+
+beside ~
+                                                              *tour-beside*
+A float to the right of the code, level with the anchored line, used when the
+widest line currently on screen leaves room for it. When it does not fit, this
+falls back to `far` rather than overlapping the code.
+
+far ~
+                                                                 *tour-far*
+A float pinned to whichever screen edge is furthest from the anchored line.
+The code is then scrolled so that the anchor sits in the middle of the region
+the float is not covering, giving as much context as possible on both sides of
+the step. The edge is chosen once per step and held, so scrolling never makes
+the float hop from one side of the screen to the other.
+
+cursor ~
+                                                              *tour-cursor*
+A float hugging the anchored range, flipping above or below it depending on
+the space available. It hides itself when the anchor scrolls out of view. This
+is the only mode that can cover code.
 
 ==============================================================================
 4. TOUR FILE FORMAT                                               *tour-format*
@@ -238,14 +274,14 @@ Calling setup() is optional. Defaults: >
       mappings = {
         next = ']t',
         prev = '[t',
-        close_float = 'q',
-        focus_float = false,
+        dismiss = 'q',
+        focus = false,
       },
       float = {
         width = 64,
         border = 'rounded',
         max_height = 0.4,
-        position = 'far',
+        position = 'inline',
       },
     }
 <
@@ -253,21 +289,24 @@ Calling setup() is optional. Defaults: >
                         repository root.
 
     mappings            Normal-mode keys, active only during a tour. Set any
-                        to `false` to leave that key alone. `focus_float`
-                        moves the cursor into the float so a long description
-                        can be scrolled; it is unmapped by default.
+                        to `false` to leave that key alone. `focus` moves the
+                        cursor into the float so a long description can be
+                        scrolled; it is unmapped by default and does nothing
+                        in `inline` mode.
 
-    float.width         Column count. A value <= 1 is treated as a fraction of
-                        'columns'.
+    float.width         Content width in columns. A value <= 1 is treated as a
+                        fraction of 'columns'. Applies to the inline block too.
 
-    float.border        Any value |nvim_open_win()| accepts for `border`.
+    float.border        Any value |nvim_open_win()| accepts for `border`. The
+                        inline block understands the named styles 'rounded',
+                        'single', 'double', 'solid' and 'none'.
 
     float.max_height    Maximum float height as a fraction of the screen.
-                        Longer descriptions scroll.
+                        Longer descriptions scroll. Does not apply to `inline`,
+                        which has no height limit -- the code moves instead.
 
-    float.position      'far' (default) pins the float to the screen edge
-                        furthest from the step; 'cursor' hugs the anchored
-                        range. See |tour-float-placement|.
+    float.position      'inline' (default), 'beside', 'far' or 'cursor'.
+                        See |tour-placement|.
 
 ==============================================================================
 9. HIGHLIGHT GROUPS                                           *tour-highlights*
@@ -289,8 +328,14 @@ TourFloatBorder     Float border.                   Links to |hl-FloatBorder|
                                                                  *hl-TourTitle*
 TourTitle           Float title.                    Links to |hl-FloatTitle|
                                                                 *hl-TourFooter*
-TourFooter          The mapping hints on the float  Links to |hl-Comment|
-                    border.
+TourFooter          The mapping hints on the      Links to |hl-Comment|
+                    bottom border.
+                                                                  *hl-TourBold*
+TourBold            **bold** in inline prose.     Links to |hl-Bold|
+                                                                *hl-TourItalic*
+TourItalic          *italics* in inline prose.    Links to |hl-Italic|
+                                                                  *hl-TourCode*
+TourCode            `code spans` in inline prose. Links to |hl-Special|
 
 ==============================================================================
 10. LUA API                                                          *tour-api*

@@ -41,10 +41,16 @@
       "description": "This is the only function that moves you.\n\nIt resolves against the *buffer*, not the file on disk, which is why a `pattern` step still lands correctly after you have inserted ten lines above it without saving.\n\nAnd when resolution fails, look at what it does not do: no cursor movement. The float appears where you already are, saying which anchor broke."
     },
     {
+      "file": "lua/tour/inline.lua",
+      "pattern": "function M\\.build",
+      "title": "Why the prose is not a window",
+      "description": "A floating window has to go *somewhere*, and every somewhere covers code you wanted to read.\n\nSo by default the prose is not a window at all. This builds `virt_lines` — virtual rows that Neovim inserts into the buffer's layout without touching its text, pushing the code below the anchor down, the way an inline image pushes text down in a word processor.\n\nNothing can be covered, because nothing is on top of anything. You are reading this in it right now."
+    },
+    {
       "file": "lua/tour/render.lua",
       "pattern": "local function geometry",
-      "title": "Why the float is not a trap",
-      "description": "The main UX risk in a plugin like this is a window that steals focus and has to be dismissed before you can type.\n\nThree decisions avoid it: the float is opened with `false` for `enter`, so focus never leaves your code; this function flips it above or below the anchor so it never covers the lines it is describing; and it hides itself rather than hovering when the anchor scrolls away.\n\nYou can keep editing the whole time."
+      "title": "The window modes, for when you want one",
+      "description": "Floats are still available, and this is the arithmetic behind them: `beside` puts one to the right of the code if the widest visible line leaves room, `far` pins it to the screen edge furthest from the step, `cursor` hugs the anchored range.\n\nOne rule holds across all of them — the float is opened with `false` for `enter`, so focus never leaves your code. A panel you have to dismiss before you can type is the failure mode this plugin is most at risk of."
     },
     {
       "file": "lua/tour/render.lua",

@@ -18,8 +18,8 @@ M.config = {
   mappings = {
     next = ']t',
     prev = '[t',
-    close_float = 'q',
-    focus_float = false,
+    dismiss = 'q',
+    focus = false,
   },
 
   float = {
@@ -29,11 +29,15 @@ M.config = {
     border = 'rounded',
     --- Cap on the float's height, as a fraction of the screen.
     max_height = 0.4,
-    --- `'far'` pins the float to the screen edge furthest from the anchored
-    --- line, keeping the code around the step readable. `'cursor'` hugs the
-    --- anchored range instead.
-    ---@type 'far'|'cursor'
-    position = 'far',
+    --- How the prose is placed next to the code:
+    ---   'inline'  virtual lines directly under the anchored line, pushing the
+    ---             code below it down -- adjacent, and covers nothing
+    ---   'beside'  a float to the right of the code, level with the step, when
+    ---             the widest line on screen leaves room; falls back to 'far'
+    ---   'far'     a float pinned to the screen edge furthest from the step
+    ---   'cursor'  a float hugging the anchored range
+    ---@type 'inline'|'beside'|'far'|'cursor'
+    position = 'inline',
   },
 }
 

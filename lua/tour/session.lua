@@ -97,8 +97,8 @@ local function apply_mappings()
   local actions = {
     next = M.next,
     prev = M.prev,
-    close_float = render.close_float,
-    focus_float = render.focus_float,
+    dismiss = render.dismiss,
+    focus = render.focus_float,
   }
   for action, lhs in pairs(maps) do
     if lhs and lhs ~= '' and actions[action] then
@@ -273,7 +273,7 @@ function M.goto_step(index)
   local title = step.title and step.title ~= '' and string.format(' Step %d/%d — %s ', index, #steps, step.title)
     or string.format(' Step %d/%d ', index, #steps)
 
-  render.open_float {
+  render.show {
     title = title,
     body = step.description,
     code_win = win,
@@ -362,7 +362,7 @@ function M.stop(quiet)
     end
     return
   end
-  render.close_float()
+  render.dismiss()
   render.clear_all()
   restore_mappings()
   pcall(vim.api.nvim_del_augroup_by_id, state.augroup)

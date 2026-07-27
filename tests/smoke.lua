@@ -74,33 +74,47 @@ local marks = vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, {})
 if #marks < 2 then
   fail 'step 1 left no highlight/virt_text extmarks'
 end
-if not render.float_is_open() then
-  fail 'step 1 opened no float'
-end
-if vim.api.nvim_get_current_win() == render.float_win() then
-  fail 'the float stole focus'
-end
-
--- The float must not sit on top of the code it is describing.
-local code_win = vim.api.nvim_get_current_win()
-local wcfg = vim.api.nvim_win_get_config(render.float_win())
-local anchor_row = vim.fn.screenpos(code_win, vim.api.nvim_win_get_cursor(code_win)[1], 1).row
-local float_top, float_bottom = wcfg.row, wcfg.row + wcfg.height + 1 -- 1-based, borders included
-if anchor_row >= float_top and anchor_row <= float_bottom then
-  fail(string.format('float (rows %d-%d) covers the anchored line (row %d)', float_top, float_bottom, anchor_row))
-end
-
--- The controls have to be discoverable without reading the docs.
-local footer = wcfg.footer
-if type(footer) == 'table' then
-  footer = table.concat(vim.tbl_map(function(chunk)
-    return type(chunk) == 'table' and chunk[1] or chunk
-  end, footer))
-end
-for _, key in ipairs { ']t', '[t', 'q' } do
-  if not (footer or ''):find(key, 1, true) then
-    fail(string.format('float footer does not mention %s (got %s)', key, vim.inspect(wcfg.footer)))
+-- Default mode is 'inline': the prose is virtual lines under the anchor, so the
+-- code is pushed down rather than covered, and no window is involved at all.
+local function inline_block(bufnr)
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(bufnr or 0, render.ns, 0, -1, { details = true })) do
+    if mark[4] and mark[4].virt_lines then
+      return mark
+    end
   end
+end
+
+local function block_text(mark)
+  local parts = {}
+  for _, line in ipairs(mark[4].virt_lines) do
+    for _, chunk in ipairs(line) do
+      parts[#parts + 1] = chunk[1]
+    end
+    parts[#parts + 1] = '\n'
+  end
+  return table.concat(parts)
+end
+
+local mark = inline_block()
+if not mark then
+  fail 'step 1 rendered no inline prose block'
+end
+if render.float_is_open() then
+  fail 'inline mode should not open a float'
+end
+if mark[2] ~= vim.api.nvim_win_get_cursor(0)[1] - 1 then
+  fail(string.format('inline block sits on row %d, anchor is on row %d', mark[2], vim.api.nvim_win_get_cursor(0)[1] - 1))
+end
+
+local text = block_text(mark)
+for _, want in ipairs { 'Step 1/4', 'The reduce', 'Raw accumulators', ']t next', '[t prev', 'q close' } do
+  if not text:find(want, 1, true) then
+    fail(string.format('inline block does not contain %q', want))
+  end
+end
+-- Markdown markers must be consumed, not printed.
+if text:find('**', 1, true) then
+  fail 'inline block leaked markdown bold markers'
 end
 
 -- The pattern anchor must survive edits above it.
@@ -109,13 +123,20 @@ tour.next()
 tour.prev()
 assert_eq(vim.api.nvim_win_get_cursor(0)[1], 6, 'pattern re-anchored after inserting 2 lines above')
 
--- `q` closes the float without ending the tour.
+-- `q` dismisses the prose without ending the tour.
 vim.api.nvim_feedkeys('q', 'x', false)
-if render.float_is_open() then
-  fail '`q` did not close the float'
+if render.is_open() then
+  fail '`q` did not dismiss the prose'
 end
 if not session.active() then
-  fail '`q` ended the tour; it should only close the float'
+  fail '`q` ended the tour; it should only dismiss the prose'
+end
+if not inline_block() then
+  -- The highlight and one-line summary must survive a dismiss.
+  local left = vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, {})
+  if #left == 0 then
+    fail '`q` removed the step highlight as well as the prose'
+  end
 end
 
 -- `]t` advances.
@@ -137,6 +158,37 @@ end
 if not broken then
   fail 'a stale pattern did not report itself as broken'
 end
+
+-- The float modes have to keep clear of the anchored line as well.
+for _, position in ipairs { 'far', 'beside', 'cursor' } do
+  require('tour').config.float.position = position
+  tour.goto_step(1)
+  if not render.float_is_open() then
+    fail(string.format('position=%s opened no float', position))
+  end
+  if vim.api.nvim_get_current_win() == render.float_win() then
+    fail(string.format('position=%s stole focus', position))
+  end
+  local w = vim.api.nvim_get_current_win()
+  local wcfg = vim.api.nvim_win_get_config(render.float_win())
+  local arow = vim.fn.screenpos(w, vim.api.nvim_win_get_cursor(w)[1], 1).row
+  local ftop, fbot = wcfg.row, wcfg.row + wcfg.height + 1
+  if position ~= 'cursor' and arow > 0 and arow >= ftop and arow <= fbot then
+    fail(string.format('position=%s: float (rows %d-%d) covers the anchor (row %d)', position, ftop, fbot, arow))
+  end
+  local footer = wcfg.footer
+  if type(footer) == 'table' then
+    footer = table.concat(vim.tbl_map(function(c)
+      return type(c) == 'table' and c[1] or c
+    end, footer))
+  end
+  for _, key in ipairs { ']t', '[t', 'q' } do
+    if not (footer or ''):find(key, 1, true) then
+      fail(string.format('position=%s: footer does not mention %s', position, key))
+    end
+  end
+end
+require('tour').config.float.position = 'inline'
 
 -- Teardown must be total.
 local buffers = vim.api.nvim_list_bufs()
