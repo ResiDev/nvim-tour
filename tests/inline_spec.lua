@@ -75,11 +75,21 @@ t.describe('inline: wrapping', function()
     eq(table.concat(lines, ' '), 'one two three four five six seven')
   end)
 
-  t.it('carries highlights across a wrap boundary', function()
-    local segs = { { 'aaaa bbbb ', 'Base' }, { 'cccc dddd', 'TourCode' } }
+  t.it('carries a highlighted span across a wrap boundary', function()
+    -- The span starts mid-line and continues onto the next one.
+    local segs = { { 'aaaa ', 'Base' }, { 'bbbb cccc dddd', 'TourCode' } }
     local lines = inline.wrap_segments(segs, 10, '')
     eq(#lines, 2)
-    eq(hl_of(lines[2], 'TourCode'), 'cccc')
+    eq(hl_of(lines[1], 'Base'), 'aaaa ')
+    eq(hl_of(lines[1], 'TourCode'), 'bbbb')
+    eq(hl_of(lines[2], 'TourCode'), 'cccc dddd')
+  end)
+
+  t.it('never separates punctuation from the emphasis it follows', function()
+    -- `*not*:` renders as "not:" -- the markup is invisible to the reader, so it
+    -- must be invisible to the line breaker too.
+    local lines = text_of(inline.wrap_segments(inline.segments('it is *not*: a state', 'Base'), 40, ''))
+    eq(lines, { 'it is not: a state' })
   end)
 
   t.it('applies a hanging indent to continuation lines', function()
@@ -110,7 +120,7 @@ t.describe('inline: body layout', function()
   t.it('strips heading hashes and bolds the text', function()
     local lines = inline.body_lines('## A heading', 40)
     eq(text_of(lines), { 'A heading' })
-    eq(hl_of(lines[1], 'TourBold'), 'A')
+    eq(hl_of(lines[1], 'TourBold'), 'A heading')
   end)
 
   t.it('renders a blockquote with a gutter bar', function()

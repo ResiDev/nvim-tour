@@ -22,13 +22,22 @@ M.config = {
     focus = false,
   },
 
-  float = {
-    --- Any value `nvim_open_win` accepts. A number <= 1 is a fraction of
-    --- `&columns`; anything larger is a column count.
+  ui = {
+    --- Content width in columns. A value <= 1 is a fraction of `&columns`.
     width = 64,
+
+    --- How the prose is drawn:
+    ---   'card'   a boxed panel, tinted a shade off your Normal background,
+    ---            with an accent rail down the left edge
+    ---   'rail'   no box and no background -- just the accent rail and the
+    ---            title, for the lightest possible touch
+    ---   'plain'  a box with no background tint
+    ---@type 'card'|'rail'|'plain'
+    style = 'card',
+
+    --- Box glyphs: 'rounded', 'single', 'double', 'solid' or 'none'.
     border = 'rounded',
-    --- Cap on the float's height, as a fraction of the screen.
-    max_height = 0.4,
+
     --- How the prose is placed next to the code:
     ---   'inline'  virtual lines directly under the anchored line, pushing the
     ---             code below it down -- adjacent, and covers nothing
@@ -38,6 +47,14 @@ M.config = {
     ---   'cursor'  a float hugging the anchored range
     ---@type 'inline'|'beside'|'far'|'cursor'
     position = 'inline',
+
+    --- Cap on a *float's* height, as a fraction of the screen. Inline prose has
+    --- no limit -- the code moves out of its way instead.
+    max_height = 0.4,
+
+    --- Syntax-highlight fenced code blocks in a step's description, using the
+    --- Treesitter parser for the fence's language when one is installed.
+    highlight_code = true,
   },
 }
 

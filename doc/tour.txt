@@ -87,7 +87,7 @@ hint.
 ==============================================================================
 WHERE THE PROSE GOES                                        *tour-placement*
 
-Four styles, chosen with `float.position` (|tour-config|). None of them ever
+Four styles, chosen with `ui.position` (|tour-config|). None of them ever
 takes focus: you can keep editing while the prose is on screen.
 
 inline ~
@@ -277,11 +277,13 @@ Calling setup() is optional. Defaults: >
         dismiss = 'q',
         focus = false,
       },
-      float = {
+      ui = {
         width = 64,
+        style = 'card',
         border = 'rounded',
-        max_height = 0.4,
         position = 'inline',
+        max_height = 0.4,
+        highlight_code = true,
       },
     }
 <
@@ -294,48 +296,75 @@ Calling setup() is optional. Defaults: >
                         scrolled; it is unmapped by default and does nothing
                         in `inline` mode.
 
-    float.width         Content width in columns. A value <= 1 is treated as a
+    ui.style            'card' (default) draws a tinted panel with an accent
+                        rail; 'rail' draws only the rail, with no box and no
+                        background; 'plain' draws a box with no tint.
+
+    ui.highlight_code   Syntax-highlight fenced code blocks in a description
+                        with Treesitter, when a parser for the fence language
+                        is installed. Default true.
+
+    ui.width            Content width in columns. A value <= 1 is treated as a
                         fraction of 'columns'. Applies to the inline block too.
 
-    float.border        Any value |nvim_open_win()| accepts for `border`. The
+    ui.border           Any value |nvim_open_win()| accepts for `border`. The
                         inline block understands the named styles 'rounded',
                         'single', 'double', 'solid' and 'none'.
 
-    float.max_height    Maximum float height as a fraction of the screen.
+    ui.max_height       Maximum float height as a fraction of the screen.
                         Longer descriptions scroll. Does not apply to `inline`,
                         which has no height limit -- the code moves instead.
 
-    float.position      'inline' (default), 'beside', 'far' or 'cursor'.
+    ui.position         'inline' (default), 'beside', 'far' or 'cursor'.
                         See |tour-placement|.
 
 ==============================================================================
 9. HIGHLIGHT GROUPS                                           *tour-highlights*
 
-All are defined with `default = true`, so a colorscheme's definitions win.
+Nothing is hardcoded and nothing links to |hl-NormalFloat|. The prose sits
+inside your buffer, so borrowing a floating window's palette makes it read as a
+foreign surface. Every colour is instead mixed from your colorscheme's
+|hl-Normal| plus one accent taken from `@markup.heading`, |hl-Title| or
+|hl-Function|, and recomputed whenever |ColorScheme| fires.
 
-                                                             *hl-TourHighlight*
-TourHighlight       The step's range.               Links to |hl-Search|
-                                                              *hl-TourVirtText*
-TourVirtText        The one-line summary pinned to  Links to |hl-Comment|
-                    the end of the anchored line.
-                                                                *hl-TourBroken*
-TourBroken          A step whose anchor did not     Links to
-                    resolve.                        DiagnosticVirtualTextError
-                                                                 *hl-TourFloat*
-TourFloat           Float background.               Links to |hl-NormalFloat|
-                                                           *hl-TourFloatBorder*
-TourFloatBorder     Float border.                   Links to |hl-FloatBorder|
-                                                                 *hl-TourTitle*
-TourTitle           Float title.                    Links to |hl-FloatTitle|
-                                                                *hl-TourFooter*
-TourFooter          The mapping hints on the      Links to |hl-Comment|
-                    bottom border.
-                                                                  *hl-TourBold*
-TourBold            **bold** in inline prose.     Links to |hl-Bold|
-                                                                *hl-TourItalic*
-TourItalic          *italics* in inline prose.    Links to |hl-Italic|
-                                                                  *hl-TourCode*
-TourCode            `code spans` in inline prose. Links to |hl-Special|
+On a transparent colorscheme -- one where `Normal` has no background -- no
+background is set here either, so the terminal shows through as intended.
+
+Every group is defined with `default = true`, so defining any of them yourself
+wins outright: >lua
+
+    vim.api.nvim_set_hl(0, 'TourTitle', { fg = '#ff9e64', bold = true })
+<
+                                                             *hl-TourFloat*
+TourFloat           The prose background: `Normal` raised a few percent.
+                                                       *hl-TourFloatBorder*
+TourFloatBorder     The box outline. Deliberately dim.
+                                                              *hl-TourRail*
+TourRail            The accent bar down the left edge.
+                                                             *hl-TourTitle*
+TourTitle           The step title. The accent colour, bold.
+                                                            *hl-TourFooter*
+TourFooter          The mapping hints on the bottom border.
+                                                              *hl-TourBold*
+                                                            *hl-TourItalic*
+                                                              *hl-TourCode*
+                                                              *hl-TourLink*
+TourBold            **bold**, *italics*, `code spans` and [links] in the
+TourItalic          rendered markdown.
+TourCode
+TourLink
+                                                         *hl-TourHighlight*
+TourHighlight       The step's exact range: an accent tint at ~20%.
+                                                        *hl-TourAnchorLine*
+TourAnchorLine      A quieter wash across the whole anchored line.
+                                                              *hl-TourSign*
+TourSign            The marker in the sign column.
+                                                          *hl-TourVirtText*
+TourVirtText        The one-line summary at the end of the anchored line.
+                                                            *hl-TourBroken*
+                                                          *hl-TourBrokenBg*
+TourBroken          A step whose anchor did not resolve, and the wash across
+TourBrokenBg        its line.
 
 ==============================================================================
 10. LUA API                                                          *tour-api*

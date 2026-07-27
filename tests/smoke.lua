@@ -161,7 +161,7 @@ end
 
 -- The float modes have to keep clear of the anchored line as well.
 for _, position in ipairs { 'far', 'beside', 'cursor' } do
-  require('tour').config.float.position = position
+  require('tour').config.ui.position = position
   tour.goto_step(1)
   if not render.float_is_open() then
     fail(string.format('position=%s opened no float', position))
@@ -188,7 +188,7 @@ for _, position in ipairs { 'far', 'beside', 'cursor' } do
     end
   end
 end
-require('tour').config.float.position = 'inline'
+require('tour').config.ui.position = 'inline'
 
 -- Teardown must be total.
 local buffers = vim.api.nvim_list_bufs()

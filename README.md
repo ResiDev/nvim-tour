@@ -221,11 +221,13 @@ require('tour').setup {
     dismiss = 'q',
     focus = false, -- e.g. '<leader>tf', to scroll a long float
   },
-  float = {
-    width = 64,        -- columns; a value <= 1 is a fraction of &columns
-    border = 'rounded',
-    max_height = 0.4,  -- fraction of the screen
+  ui = {
+    width = 64,          -- columns; a value <= 1 is a fraction of &columns
+    style = 'card',      -- 'card' | 'rail' | 'plain'
+    border = 'rounded',  -- 'rounded' | 'single' | 'double' | 'solid' | 'none'
     position = 'inline', -- 'inline' | 'beside' | 'far' | 'cursor'
+    max_height = 0.4,    -- float height cap, as a fraction of the screen
+    highlight_code = true,
   },
 }
 ```
@@ -233,14 +235,33 @@ require('tour').setup {
 Set any mapping to `false` to leave that key alone. The footer lists whichever
 mappings are enabled, so disabling one removes it from the hint.
 
-`float.width`, `float.border` and `float.max_height` apply to the inline block
-too — border style included, so `border = 'double'` gets you a double-ruled box.
+### Colours
 
-Highlight groups, all `default`-linked so your colorscheme wins:
-`TourHighlight` (→ `Search`), `TourVirtText` (→ `Comment`), `TourBroken`
-(→ `DiagnosticVirtualTextError`), `TourFloat`, `TourFloatBorder`, `TourTitle`,
-`TourFooter` (→ `Comment`), and for markdown in the inline block, `TourBold`,
-`TourItalic` and `TourCode`.
+Nothing is hardcoded and nothing links to `NormalFloat` — the prose sits *in*
+your buffer, so borrowing a floating window's palette makes it read as a foreign
+surface. Instead every colour is mixed from your colorscheme's `Normal` plus one
+accent taken from `@markup.heading` / `Title` / `Function`, and recomputed on
+`ColorScheme`. On a transparent colorscheme no background is set at all.
+
+Two styles matter most:
+
+- `style = 'card'` (default) — a panel tinted a few percent off your buffer
+  background, a dim border, and an accent rail down the left edge.
+- `style = 'rail'` — no box and no background, just the accent rail and the
+  title. The lightest possible touch.
+
+Every group is still `default`-linked, so defining any of them yourself wins:
+`TourFloat`, `TourFloatBorder`, `TourRail`, `TourTitle`, `TourFooter`,
+`TourBold`, `TourItalic`, `TourCode`, `TourLink`, `TourHighlight`,
+`TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`.
+
+### Markdown in a description
+
+Rendered inline: `code spans`, **bold**, *italics*, headings, lists,
+blockquotes, rules, and `[links](path/to/file.lua)` (the label shows, the target
+does not). Fenced code blocks are syntax-highlighted with Treesitter when a
+parser for the fence's language is installed — set `ui.highlight_code = false`
+to render them plain.
 
 ## Development
 

@@ -23,14 +23,100 @@ local BORDERS = {
 --- Inline markdown we recognise. Code spans come first so that markup inside
 --- backticks is left alone.
 local INLINE = {
+  -- Sentinels left behind by `strip_links`; not markdown the author typed.
+  { open = '\1', close = '\2', hl = 'TourLink', relaxed = true },
   { open = '``', close = '``', hl = 'TourCode' },
   { open = '`', close = '`', hl = 'TourCode' },
   { open = '**', close = '**', hl = 'TourBold' },
   { open = '*', close = '*', hl = 'TourItalic' },
 }
 
+--- `[label](target)` -> the label alone, marked as a link. The target is kept
+--- out of the prose but recorded, so `gf` on the step can follow it.
+---@param line string
+---@return string, string[] stripped line, targets in order
+function M.strip_links(line)
+  local targets = {}
+  local out = line:gsub('%[([^%]]*)%]%(([^)]+)%)', function(label, target)
+    targets[#targets + 1] = target
+    return '\1' .. label .. '\2'
+  end)
+  return out, targets
+end
+
 local function width_of(s)
   return vim.fn.strdisplaywidth(s)
+end
+
+--- Syntax-highlight a fenced code block with Treesitter.
+---
+--- `virt_lines` take `{text, highlight}` chunks rather than a buffer, so no
+--- highlighter will do this for us: parse the snippet, collect the captures, and
+--- run-length encode them back into chunks.
+---@param src string
+---@param lang string
+---@return table[][]|nil one chunk list per line
+function M.highlight_code(src, lang)
+  lang = vim.treesitter.language.get_lang(lang) or lang
+  local ok, parser = pcall(vim.treesitter.get_string_parser, src, lang)
+  if not ok or not parser then
+    return nil
+  end
+  local query
+  ok, query = pcall(vim.treesitter.query.get, lang, 'highlights')
+  if not ok or not query then
+    return nil
+  end
+
+  local lines = vim.split(src, '\n', { plain = true })
+  -- One highlight slot per byte, filled in capture order so that the more
+  -- deeply nested (later) capture wins, which is what a highlighter does.
+  local marks = {}
+  for i, line in ipairs(lines) do
+    marks[i] = {}
+    for j = 1, #line do
+      marks[i][j] = false
+    end
+  end
+
+  local tree = parser:parse()[1]
+  if not tree then
+    return nil
+  end
+  for id, node in query:iter_captures(tree:root(), src, 0, -1) do
+    local hl = '@' .. query.captures[id] .. '.' .. lang
+    local sr, sc, er, ec = node:range()
+    for row = sr, math.min(er, #lines - 1) do
+      local from = row == sr and sc + 1 or 1
+      local to = row == er and ec or #(lines[row + 1] or '')
+      for col = from, to do
+        if marks[row + 1] then
+          marks[row + 1][col] = hl
+        end
+      end
+    end
+  end
+
+  local out = {}
+  for i, line in ipairs(lines) do
+    local chunks, current, hl = {}, nil, nil
+    for col = 1, #line do
+      local this = marks[i][col] or 'TourCode'
+      if this ~= hl then
+        if current then
+          chunks[#chunks + 1] = { current, hl }
+        end
+        current, hl = line:sub(col, col), this
+      else
+        current = current .. line:sub(col, col)
+      end
+    end
+    if current then
+      chunks[#chunks + 1] = { current, hl }
+    end
+    out[i] = chunks
+  end
+  return out
 end
 
 --- Split one line of markdown into `{text, highlight}` segments, with the
@@ -44,6 +130,7 @@ end
 ---@return { [1]: string, [2]: string }[]
 function M.segments(line, base)
   base = base or 'TourFloat'
+  line = M.strip_links(line)
   local out = {}
   local plain = {}
 
@@ -66,9 +153,11 @@ function M.segments(line, base)
         local content = close and line:sub(from, close - 1) or nil
         local hugs = content
           and content ~= ''
-          and not content:match '^%s'
-          and not content:match '%s$'
-          and not content:find(rule.open, 1, true)
+          and (rule.relaxed or (not content:match '^%s' and not content:match '%s$' and not content:find(
+            rule.open,
+            1,
+            true
+          )))
         if hugs then
           flush()
           out[#out + 1] = { content, rule.hl }
@@ -95,38 +184,67 @@ end
 ---@return table[][] one chunk list per output line
 function M.wrap_segments(segments, width, hang)
   hang = hang or ''
-  local lines, current, used = {}, {}, 0
 
-  local function push()
-    if #current > 0 then
-      lines[#lines + 1] = current
-    end
-    current, used = {}, 0
-  end
-
+  -- Flatten to one string with a highlight per byte, then wrap that. Wrapping
+  -- each segment separately would break words apart at every highlight
+  -- boundary, turning `*not*:` into "not :" -- the markup is invisible to the
+  -- reader, so it must be invisible to the line breaker too.
+  local parts, hls = {}, {}
   for _, seg in ipairs(segments) do
-    local text, hl = seg[1], seg[2]
-    -- Keep the whitespace between words so runs of spaces inside a code span
-    -- survive, but never start a wrapped line with a space.
-    for word in text:gmatch '%S+' do
-      local w = width_of(word)
-      local sep = used > 0 and 1 or 0
-      if used > 0 and used + sep + w > width then
-        push()
-        if hang ~= '' then
-          current[#current + 1] = { hang, 'TourFloat' }
-          used = width_of(hang)
-        end
-      elseif used > 0 then
-        current[#current + 1] = { ' ', 'TourFloat' }
-        used = used + 1
-      end
-      current[#current + 1] = { word, hl }
-      used = used + w
+    parts[#parts + 1] = seg[1]
+    for _ = 1, #seg[1] do
+      hls[#hls + 1] = seg[2]
     end
   end
+  local text = table.concat(parts)
+  local hang_w = width_of(hang)
 
-  push()
+  local ranges, current, pos = {}, nil, 1
+  while true do
+    local s, e = text:find('%S+', pos)
+    if not s then
+      break
+    end
+    if not current then
+      current = { from = s, to = e, hang = false }
+    else
+      local avail = width - (current.hang and hang_w or 0)
+      if width_of(text:sub(current.from, e)) <= avail then
+        current.to = e
+      else
+        ranges[#ranges + 1] = current
+        current = { from = s, to = e, hang = true }
+      end
+    end
+    pos = e + 1
+  end
+  if current then
+    ranges[#ranges + 1] = current
+  end
+
+  local lines = {}
+  for _, range in ipairs(ranges) do
+    local chunks = {}
+    if range.hang and hang ~= '' then
+      chunks[1] = { hang, 'TourFloat' }
+    end
+    local buf, hl = {}, nil
+    for i = range.from, range.to do
+      local this = hls[i] or 'TourFloat'
+      if this ~= hl then
+        if #buf > 0 then
+          chunks[#chunks + 1] = { table.concat(buf), hl }
+        end
+        buf, hl = {}, this
+      end
+      buf[#buf + 1] = text:sub(i, i)
+    end
+    if #buf > 0 then
+      chunks[#chunks + 1] = { table.concat(buf), hl }
+    end
+    lines[#lines + 1] = chunks
+  end
+
   return lines
 end
 
@@ -134,16 +252,35 @@ end
 ---@param body string
 ---@param width integer
 ---@return table[][]
-function M.body_lines(body, width)
+function M.body_lines(body, width, opts)
+  opts = opts or {}
   local out = {}
-  local in_fence = false
+  local fence_lang, fence = nil, nil
+
+  local function flush_fence()
+    local src = table.concat(fence, '\n')
+    local highlighted = opts.highlight_code ~= false and fence_lang and fence_lang ~= '' and M.highlight_code(src, fence_lang)
+      or nil
+    for i, code in ipairs(fence) do
+      if highlighted and highlighted[i] then
+        out[#out + 1] = highlighted[i]
+      else
+        out[#out + 1] = { { code, 'TourCode' } }
+      end
+    end
+    fence, fence_lang = nil, nil
+  end
 
   for _, raw in ipairs(vim.split(body, '\n', { plain = true })) do
     if raw:match '^%s*```' then
-      in_fence = not in_fence
-      -- The fence markers themselves carry no information here.
-    elseif in_fence then
-      out[#out + 1] = { { raw:sub(1, width), 'TourCode' } }
+      if fence then
+        flush_fence()
+      else
+        fence_lang = vim.trim(raw:gsub('^%s*```', ''))
+        fence = {}
+      end
+    elseif fence then
+      fence[#fence + 1] = raw:sub(1, width)
     elseif raw:match '^%s*$' then
       out[#out + 1] = {}
     elseif raw:match '^%s*[%-%*%+]%s' or raw:match '^%s*%d+%.%s' then
@@ -175,6 +312,10 @@ function M.body_lines(body, width)
     end
   end
 
+  if fence then
+    flush_fence() -- unterminated fence: render what we have rather than dropping it
+  end
+
   return out
 end
 
@@ -201,44 +342,66 @@ end
 ---@param opts tour.InlineOpts
 ---@return table[][]
 function M.build(opts)
+  local style = opts.style or 'card'
   local b = BORDERS[opts.border] or BORDERS.rounded
+  if style == 'rail' then
+    b = { '', '', '', '▎', '', '' }
+  end
   local tl, hz, tr, vt, bl, br = b[1], b[2], b[3], b[4], b[5], b[6]
   local width = math.max(20, opts.width)
   local indent = opts.indent or ''
   local bordered = vt ~= ''
+  -- The rail is a single left edge; only a box has a right-hand side.
+  local right_edge = bordered and style ~= 'rail'
 
   local lines = {}
-  local left = bordered and { { indent .. vt .. ' ', 'TourFloatBorder' } } or { { indent, 'TourFloat' } }
+  -- The left edge carries the accent; the rest of the frame stays quiet.
+  local left = bordered and { { indent .. vt .. ' ', 'TourRail' } } or { { indent, 'TourFloat' } }
 
   -- Top border, carrying the title.
-  local title = ' ' .. vim.trim(opts.title) .. ' '
-  local title_w = width_of(title)
-  local fill = math.max(0, width + 2 - title_w - 1)
-  lines[#lines + 1] = {
-    { indent .. tl .. hz, 'TourFloatBorder' },
-    { title, 'TourTitle' },
-    { string.rep(hz, fill) .. tr, 'TourFloatBorder' },
-  }
+  if style == 'rail' then
+    lines[#lines + 1] = pad({
+      { indent .. vt .. ' ', 'TourRail' },
+      { vim.trim(opts.title), 'TourTitle' },
+    }, width_of(indent) + 2 + width)
+  else
+    local title = ' ' .. vim.trim(opts.title) .. ' '
+    local fill = math.max(0, width + 2 - width_of(title) - 1)
+    lines[#lines + 1] = {
+      { indent .. tl .. hz, 'TourFloatBorder' },
+      { title, 'TourTitle' },
+      { string.rep(hz, fill) .. tr, 'TourFloatBorder' },
+    }
+  end
 
-  for _, chunks in ipairs(M.body_lines(opts.body, width)) do
+  for _, chunks in ipairs(M.body_lines(opts.body, width, { highlight_code = opts.highlight_code })) do
     local line = vim.deepcopy(left)
     vim.list_extend(line, chunks)
-    pad(line, width_of(indent) + (bordered and 2 or 0) + width)
-    if bordered then
+    if right_edge then
+      pad(line, width_of(indent) + 2 + width)
       line[#line + 1] = { ' ' .. vt, 'TourFloatBorder' }
+    elseif style ~= 'rail' then
+      pad(line, width_of(indent) + width)
     end
     lines[#lines + 1] = line
   end
 
   -- Bottom border, carrying the key hints.
-  local hint = opts.footer and (' ' .. vim.trim(opts.footer) .. ' ') or ''
-  local hint_w = width_of(hint)
-  local lead = math.max(0, width + 2 - hint_w - 1)
-  lines[#lines + 1] = {
-    { indent .. bl .. string.rep(hz, lead), 'TourFloatBorder' },
-    { hint, 'TourFooter' },
-    { hz .. br, 'TourFloatBorder' },
-  }
+  local hint = opts.footer and vim.trim(opts.footer) or ''
+  if style == 'rail' then
+    lines[#lines + 1] = pad({
+      { indent .. vt .. ' ', 'TourRail' },
+      { hint, 'TourFooter' },
+    }, width_of(indent) + 2 + width)
+  else
+    local padded = hint ~= '' and (' ' .. hint .. ' ') or ''
+    local lead = math.max(0, width + 2 - width_of(padded) - 1)
+    lines[#lines + 1] = {
+      { indent .. bl .. string.rep(hz, lead), 'TourFloatBorder' },
+      { padded, 'TourFooter' },
+      { hz .. br, 'TourFloatBorder' },
+    }
+  end
 
   return lines
 end

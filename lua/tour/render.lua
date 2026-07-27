@@ -16,22 +16,9 @@ local function config()
   return require('tour').config
 end
 
+--- Derive the `Tour*` highlights from the active colorscheme.
 function M.setup_highlights()
-  local links = {
-    TourHighlight = 'Search',
-    TourVirtText = 'Comment',
-    TourBroken = 'DiagnosticVirtualTextError',
-    TourFloat = 'NormalFloat',
-    TourFloatBorder = 'FloatBorder',
-    TourTitle = 'FloatTitle',
-    TourFooter = 'Comment',
-    TourBold = 'Bold',
-    TourItalic = 'Italic',
-    TourCode = 'Special',
-  }
-  for name, target in pairs(links) do
-    vim.api.nvim_set_hl(0, name, { link = target, default = true })
-  end
+  require('tour.theme').apply(config().ui.style)
 end
 
 ----------------------------------------------------------------------
@@ -67,10 +54,16 @@ function M.decorate(bufnr, loc, summary, broken)
   local start_row = math.min(loc.line, line_count) - 1
   local end_row = math.min(loc.end_line, line_count) - 1
 
+  -- A quiet wash across the whole line, a firmer tint on the exact range, and a
+  -- marker in the sign column. Together they read as "you are here" without the
+  -- shouting of a search hit -- this stays on screen for minutes at a time.
   pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, start_row, loc.col, {
     end_row = end_row,
     end_col = loc.end_col,
     hl_group = hl,
+    line_hl_group = broken and 'TourBrokenBg' or 'TourAnchorLine',
+    sign_text = '▎',
+    sign_hl_group = broken and 'TourBroken' or 'TourSign',
     hl_mode = 'combine',
     priority = 120,
   })
@@ -200,7 +193,7 @@ local function geometry(code_win, loc, width, height, side)
   end
 
   local row
-  if config().float.position == 'cursor' then
+  if config().ui.position == 'cursor' then
     -- Hug the anchored range, flipping above/below to whichever side fits.
     if anchor_row == 0 then
       return nil
@@ -221,7 +214,7 @@ local function geometry(code_win, loc, width, height, side)
       height = math.max(1, (below and space_below or space_above) - 2)
     end
     row = below and (end_row + 1) or (anchor_row - 2 - height)
-  elseif config().float.position == 'beside' then
+  elseif config().ui.position == 'beside' then
     -- Sit to the right of the code, level with the anchored line, if the widest
     -- line currently on screen leaves room. Adjacent *and* covering nothing.
     local info = vim.fn.getwininfo(code_win)[1]
@@ -342,7 +335,7 @@ function M.reposition()
   end
   geo.title = float.title
   geo.title_pos = 'left'
-  geo.border = config().float.border
+  geo.border = config().ui.border
   geo.footer = M.footer()
   geo.footer_pos = geo.footer and 'right' or nil
   pcall(vim.api.nvim_win_set_config, float.win, geo)
@@ -359,7 +352,7 @@ end
 ---@param opts tour.FloatOpts
 function M.open_float(opts)
   M.close_float()
-  local cfg = config().float
+  local cfg = config().ui
 
   local width = cfg.width
   if width <= 1 then
@@ -475,7 +468,7 @@ end
 ---@param opts tour.FloatOpts
 local function open_inline(opts)
   M.close_inline()
-  local cfg = config().float
+  local cfg = config().ui
   local bufnr = vim.api.nvim_win_get_buf(opts.code_win)
 
   local body = opts.broken and (('> ' .. opts.broken) .. '\n\n---\n\n' .. opts.body) or opts.body
@@ -498,6 +491,8 @@ local function open_inline(opts)
     width = width,
     indent = string.rep(' ', indent_w),
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
+    style = cfg.style,
+    highlight_code = cfg.highlight_code,
   }
 
   local row = math.min(opts.loc.end_line, vim.api.nvim_buf_line_count(bufnr)) - 1
@@ -528,7 +523,7 @@ end
 --- Show a step's prose, in whichever style is configured.
 ---@param opts tour.FloatOpts
 function M.show(opts)
-  if config().float.position == 'inline' then
+  if config().ui.position == 'inline' then
     M.close_float()
     open_inline(opts)
   else
