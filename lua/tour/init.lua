@@ -19,8 +19,12 @@ M.config = {
     next = ']t',
     prev = '[t',
     dismiss = 'q',
+    --- Follow a link in the step's prose, without leaving your code.
     follow = '<CR>',
-    focus = false,
+    --- Open the prose in a real window you can enter: search it, yank from it,
+    --- `gf` out of it. Inline prose is virtual text, so nothing can put a
+    --- cursor in it -- this is the way in.
+    open = 'gO',
   },
 
   ui = {
@@ -170,6 +174,11 @@ end
 ---@param index integer|nil
 function M.follow(index)
   require('tour.session').follow(index)
+end
+
+--- Open the current step's prose in a real, focusable window.
+function M.open_prose()
+  require('tour.session').open_prose()
 end
 
 --- Send every step of the active tour to the quickfix list.

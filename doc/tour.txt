@@ -15,6 +15,7 @@ CONTENTS                                                         *tour-contents*
     6. Patterns ............................. |tour-patterns|
        Symbol anchors ....................... |tour-symbols|
        Links ................................ |tour-links|
+       The prose window ..................... |tour-open|
        Checking a tour ...................... |tour-check|
        Statusline ........................... |tour-status|
     7. Writing tours with an AI agent ....... |tour-authoring|
@@ -78,6 +79,10 @@ optional.
                         argument, follows the only link or asks. See
                         |tour-links|.
 
+                                                                   *:TourOpen*
+:TourOpen               Open the current step's prose as real markdown text in
+                        a focusable window. See |tour-open|.
+
                                                               *:TourQuickfix*
 :TourQuickfix           Put every step of the active tour in the quickfix list
                         and open it, so |:cnext| walks the tour.
@@ -91,6 +96,7 @@ These exist only while a tour is active and are restored on |:TourStop|.
     [t      previous step
     q       dismiss the prose, without ending the tour
     <CR>    follow a link in the current step (|tour-links|)
+    gO      open the prose in a window you can enter (|tour-open|)
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
 and put back when it stops, not merely deleted.
@@ -308,6 +314,26 @@ Because the prose is virtual text there is no cursor to place on a link, so
 following is by selection rather than by position.
 
 ==============================================================================
+THE PROSE WINDOW                                                   *tour-open*
+
+You cannot put the cursor inside inline prose. `virt_lines` are virtual text:
+they occupy screen rows but no buffer positions, so there is nothing for |gf|,
+|/| or |y| to act on.
+
+`gO`, or |:TourOpen|, is the way in. It opens the same description as real
+markdown text in a focusable floating window, with 'path' set to the
+repository root so that repo-relative paths resolve. Inside it:
+
+    gf          open the file under the cursor
+    <CR>        follow the markdown link the cursor is inside
+    q, <Esc>    close and return to the code
+
+Everything else is a normal buffer: search it, yank from it, page through it.
+
+The tour keeps playing while it is open, and closing it leaves the step
+exactly as it was.
+
+==============================================================================
 CHECKING A TOUR                                                   *tour-check*
 >sh
     nvim --headless -c 'TourCheck' -c 'qall'
@@ -367,7 +393,7 @@ Calling setup() is optional. Defaults: >
         prev = '[t',
         dismiss = 'q',
         follow = '<CR>',
-        focus = false,
+        open = 'gO',
       },
       ui = {
         width = 64,
@@ -384,10 +410,10 @@ Calling setup() is optional. Defaults: >
                         repository root.
 
     mappings            Normal-mode keys, active only during a tour. Set any
-                        to `false` to leave that key alone. `focus` moves the
-                        cursor into the float so a long description can be
-                        scrolled; it is unmapped by default and does nothing
-                        in `inline` mode.
+                        to `false` to leave that key alone. `follow` follows a
+                        link without leaving your code (|tour-links|); `open`
+                        opens the prose in a window you can enter
+                        (|tour-open|).
 
     ui.style            'card' (default) draws a tinted panel with an accent
                         rail; 'rail' draws only the rail, with no box and no
@@ -480,6 +506,7 @@ TourBrokenBg        its line.
     tour.quickfix()       -- send the tour to the quickfix list
     tour.status()         -- 'Tour 3/12 — The wire', or ''
     tour.check(name)      -- resolve every anchor; see |tour-check|
+    tour.open_prose()     -- open the prose window; see |tour-open|
 <
 The internal modules are stable enough to build on:
 

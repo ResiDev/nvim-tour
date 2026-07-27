@@ -55,6 +55,27 @@ function M.links(body)
   return out
 end
 
+--- The link whose `[label](target)` span contains `col` on this line.
+---
+--- Used by the prose window, where the markdown is real text and the cursor can
+--- actually sit on a link.
+---@param line string
+---@param col integer 0-indexed byte column
+---@return string|nil target
+function M.link_at(line, col)
+  local from = 1
+  while true do
+    local s, e, _, target = line:find('%[([^%]]*)%]%(([^)]+)%)', from)
+    if not s then
+      return nil
+    end
+    if col >= s - 1 and col <= e - 1 then
+      return target
+    end
+    from = e + 1
+  end
+end
+
 local function width_of(s)
   return vim.fn.strdisplaywidth(s)
 end

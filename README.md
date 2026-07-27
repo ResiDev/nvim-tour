@@ -56,6 +56,7 @@ Requires Neovim 0.10+. No dependencies.
 | `:TourCheck [name]` | Resolve every anchor of every tour without playing them |
 | `:TourFollow [n]` | Follow a link in the current step |
 | `:TourQuickfix` | Send the active tour to the quickfix list |
+| `:TourOpen` | Open the current step's prose in a focusable window |
 
 While a tour is active:
 
@@ -65,6 +66,7 @@ While a tour is active:
 | `[t` | previous step |
 | `q` | dismiss the prose, without ending the tour |
 | `<CR>` | follow a link in the current step |
+| `gO` | open the prose in a window you can enter |
 
 These three are set on start and **restored** on `:TourStop` — including
 Neovim's built-in `]t` / `[t` tag mappings, which are saved and put back rather
@@ -192,6 +194,12 @@ sensible fallback in another editor.
 `[label](target)` in a description renders as just the label. `<CR>` (or
 `:TourFollow`) follows it; with several links in a step you get a picker.
 
+You cannot put a cursor **in** the inline prose — it is virtual text, so there
+is no buffer position there and nothing for `gf` to sit on. That is what `gO`
+(`:TourOpen`) is for: it opens the same description as real markdown text in a
+focusable window, with `path` set to the repo root, so `gf`, `/`, `y` and `<CR>`
+all work normally. `q` or `<Esc>` closes it.
+
 | Target | |
 | --- | --- |
 | `path/to/file.lua` | opens the file, repo-relative |
@@ -296,7 +304,8 @@ require('tour').setup {
     next = ']t',
     prev = '[t',
     dismiss = 'q',
-    focus = false, -- e.g. '<leader>tf', to scroll a long float
+    follow = '<CR>', -- follow a link without leaving your code
+    open = 'gO',     -- open the prose in a window you can enter
   },
   ui = {
     width = 64,          -- columns; a value <= 1 is a fraction of &columns

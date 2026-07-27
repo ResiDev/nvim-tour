@@ -218,6 +218,44 @@ if report.problems ~= 2 then
   fail('check found ' .. report.problems .. ' problems, expected 2')
 end
 
+-- The prose window: virtual text cannot hold a cursor, so this is the way in.
+tour.goto_step(1)
+local code_win = vim.api.nvim_get_current_win()
+require('tour').open_prose()
+local prose_win = vim.api.nvim_get_current_win()
+if prose_win == code_win then
+  fail 'the prose window did not take focus'
+end
+local prose_buf = vim.api.nvim_get_current_buf()
+if vim.bo[prose_buf].filetype ~= 'markdown' then
+  fail 'the prose window is not markdown'
+end
+-- It has to be real text, or `gf` and search have nothing to work with.
+local prose = table.concat(vim.api.nvim_buf_get_lines(prose_buf, 0, -1, false), '\n')
+if not prose:find('[the helper](src/helper.lua)', 1, true) then
+  fail 'the prose window does not contain the raw markdown'
+end
+if not (vim.bo[prose_buf].path or ''):find(repo, 1, true) then
+  fail "'path' was not set to the repo root, so gf will not resolve"
+end
+-- `<CR>` on a link follows it and closes the window.
+vim.api.nvim_win_set_cursor(prose_win, { 1, (prose:find('[the helper]', 1, true) or 1) })
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<CR>', true, false, true), 'x', false)
+if vim.api.nvim_win_is_valid(prose_win) then
+  fail 'the prose window stayed open after following a link'
+end
+if not vim.endswith(vim.api.nvim_buf_get_name(0), 'src/helper.lua') then
+  fail '<CR> in the prose window did not follow the link'
+end
+
+-- The footer has to advertise the newer controls too.
+local hints = require('tour.render').footer()
+for _, key in ipairs { ']t', '[t', '<CR>', 'gO', 'q' } do
+  if not hints:find(key, 1, true) then
+    fail(string.format('footer does not mention %s (got %q)', key, hints))
+  end
+end
+
 -- The float modes have to keep clear of the anchored line as well.
 for _, position in ipairs { 'far', 'beside', 'cursor' } do
   require('tour').config.ui.position = position

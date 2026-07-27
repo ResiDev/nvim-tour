@@ -264,7 +264,8 @@ function M.footer()
   local order = {
     { 'next', 'next' },
     { 'prev', 'prev' },
-    { 'focus', 'scroll' },
+    { 'follow', 'link' },
+    { 'open', 'open' },
     { 'dismiss', 'close' },
   }
   local parts = {}
@@ -431,6 +432,81 @@ function M.focus_float()
     return true
   end
   return false
+end
+
+----------------------------------------------------------------------
+-- The prose window
+----------------------------------------------------------------------
+
+--- Open the step's description as a real, focusable buffer.
+---
+--- Inline prose is `virt_lines`: there is no buffer position inside it, so no
+--- cursor can enter it and `gf` has nothing to sit on. This is the escape
+--- hatch -- the same markdown as actual text, in a window you can search, yank
+--- from, and `gf` out of. 'path' is set to the repo root so that repo-relative
+--- paths in the prose resolve.
+---
+---@param opts { title: string, body: string, root: string, on_follow: fun(target: string) }
+---@return integer|nil win
+function M.open_prose_window(opts)
+  local cfg = config().ui
+  local lines = vim.split(opts.body, '\n', { plain = true })
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].filetype = 'markdown'
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].buftype = 'nofile'
+  pcall(function()
+    vim.bo[buf].path = opts.root .. ',' .. opts.root .. '/**'
+  end)
+
+  local width = math.max(40, math.min(cfg.width + 10, vim.o.columns - 8))
+  local height = math.max(5, math.min(#lines + 2, math.floor(vim.o.lines * 0.6)))
+
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = 'editor',
+    row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
+    col = math.max(0, math.floor((vim.o.columns - width) / 2)),
+    width = width,
+    height = height,
+    style = 'minimal',
+    border = type(cfg.border) == 'string' and cfg.border or 'rounded',
+    title = ' ' .. vim.trim(opts.title) .. ' ',
+    title_pos = 'left',
+    footer = ' gf / <CR> follow   q close ',
+    footer_pos = 'right',
+  })
+  vim.wo[win].wrap = true
+  vim.wo[win].linebreak = true
+  vim.wo[win].conceallevel = 2
+  vim.wo[win].winhighlight = 'Normal:TourFloat,FloatBorder:TourFloatBorder,FloatTitle:TourTitle,FloatFooter:TourFooter'
+
+  local function close()
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+  end
+
+  for _, lhs in ipairs { 'q', '<Esc>' } do
+    vim.keymap.set('n', lhs, close, { buffer = buf, nowait = true, desc = 'tour: close prose window' })
+  end
+
+  -- `<CR>` follows a markdown link the cursor is inside; `gf` still works on a
+  -- bare path anywhere in the text, courtesy of 'path'.
+  vim.keymap.set('n', '<CR>', function()
+    local cursor = vim.api.nvim_win_get_cursor(win)
+    local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ''
+    local target = require('tour.inline').link_at(line, cursor[2])
+    if not target then
+      return vim.notify('[tour] no link under the cursor (try gf on a path)', vim.log.levels.INFO)
+    end
+    close()
+    opts.on_follow(target)
+  end, { buffer = buf, nowait = true, desc = 'tour: follow link under cursor' })
+
+  return win
 end
 
 ----------------------------------------------------------------------

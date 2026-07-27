@@ -99,6 +99,23 @@ t.describe('references', function()
   t.it('handles a link spanning the whole line', function()
     eq(inline.links('[all of it](a.lua)')[1].target, 'a.lua')
   end)
+
+  t.it('finds the link the cursor is inside', function()
+    local line = 'see [the parser](lua/tour/parse.lua) then stop'
+    -- `[` is at byte 5, so 0-indexed column 4; the span runs to just before ' then'.
+    eq(inline.link_at(line, 4), 'lua/tour/parse.lua')
+    eq(inline.link_at(line, 10), 'lua/tour/parse.lua')
+    eq(inline.link_at(line, 34), 'lua/tour/parse.lua')
+    falsy(inline.link_at(line, 0))
+    falsy(inline.link_at(line, 40))
+  end)
+
+  t.it('picks the right link when a line has several', function()
+    local line = '[a](one.lua) and [b](two.lua)'
+    eq(inline.link_at(line, 1), 'one.lua')
+    eq(inline.link_at(line, 20), 'two.lua')
+    falsy(inline.link_at(line, 13))
+  end)
 end)
 
 t.describe('check: reporting', function()

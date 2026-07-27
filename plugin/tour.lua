@@ -42,6 +42,10 @@ vim.api.nvim_create_user_command('TourFollow', function(opts)
   require('tour').follow(tonumber(opts.args))
 end, { nargs = '?', desc = 'Follow a link in the current step' })
 
+vim.api.nvim_create_user_command('TourOpen', function()
+  require('tour').open_prose()
+end, { desc = "Open the current step's prose in a focusable window" })
+
 vim.api.nvim_create_user_command('TourQuickfix', function()
   require('tour').quickfix()
 end, { desc = 'Send the active tour to the quickfix list' })

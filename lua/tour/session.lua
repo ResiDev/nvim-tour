@@ -98,8 +98,8 @@ local function apply_mappings()
     next = M.next,
     prev = M.prev,
     dismiss = render.dismiss,
-    focus = render.focus_float,
     follow = M.follow,
+    open = M.open_prose,
   }
   for action, lhs in pairs(maps) do
     if lhs and lhs ~= '' and actions[action] then
@@ -385,6 +385,23 @@ function M.follow(index)
       M.open_target(choice.target)
     end
   end)
+end
+
+--- Open the current step's prose in a window you can actually put a cursor in.
+function M.open_prose()
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  local step = state.tour.steps[state.index]
+  if not step then
+    return
+  end
+  render.open_prose_window {
+    title = string.format('Step %d/%d%s', state.index, #state.tour.steps, step.title and (' — ' .. step.title) or ''),
+    body = step.description,
+    root = state.root,
+    on_follow = M.open_target,
+  }
 end
 
 ----------------------------------------------------------------------
