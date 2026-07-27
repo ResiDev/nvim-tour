@@ -495,11 +495,31 @@ function M.open_prose_window(opts)
   vim.wo[win].conceallevel = 2
   vim.wo[win].winhighlight = 'Normal:TourFloat,FloatBorder:TourFloatBorder,FloatTitle:TourTitle,FloatFooter:TourFooter'
 
+  M.suspend_block()
+
   local function close()
+    M.resume_block()
     if vim.api.nvim_win_is_valid(win) then
       vim.api.nvim_win_close(win, true)
     end
   end
+
+  -- However you leave the window -- `q`, `<C-w>w`, `:q` -- the block has to
+  -- come back, or you are left staring at the hole it was sitting in.
+  vim.api.nvim_create_autocmd('WinClosed', {
+    once = true,
+    pattern = tostring(win),
+    callback = function()
+      vim.schedule(M.resume_block)
+    end,
+  })
+  vim.api.nvim_create_autocmd('WinLeave', {
+    once = true,
+    buffer = buf,
+    callback = function()
+      vim.schedule(close)
+    end,
+  })
 
   for _, lhs in ipairs { 'q', '<Esc>' } do
     vim.keymap.set('n', lhs, close, { buffer = buf, nowait = true, desc = 'tour: close prose window' })
@@ -550,16 +570,63 @@ function M.block_geometry()
     return nil -- the block has been scrolled off; nothing to land on
   end
   local info = vim.fn.getwininfo(block.win)[1]
-  local left = vim.fn.win_screenpos(block.win)[2] - 1 + info.textoff + block.indent
+  -- Origin of the block's *outer* box -- the top-left border glyph -- in 0-based
+  -- editor coordinates. `nvim_open_win` places a bordered window by its outer
+  -- box too, so these go straight through; adding one for the border is the
+  -- off-by-one that drew the title twice, a row down and a column right.
   return {
     relative = 'editor',
-    -- The block's border sits on the row below the anchor; its content starts
-    -- one further down, and that is where the window's own content goes.
-    row = anchor_row + 1,
-    col = left + 1,
+    row = anchor_row, -- 1-based anchor_row + 1 (the border row) == 0-based anchor_row
+    col = vim.fn.win_screenpos(block.win)[2] - 1 + info.textoff + block.indent,
     width = block.width,
     height = math.max(1, block.height),
   }
+end
+
+--- Blank the inline block without removing it.
+---
+--- The prose window lands on top of the block, so the block must not also draw
+--- itself underneath. Deleting the extmark is not an option: the virtual rows
+--- would vanish and every line below would jump up, collapsing the hole the
+--- window is sitting in. Replacing the content with empty rows keeps the space
+--- reserved and the layout still.
+function M.suspend_block()
+  if not M.inline_is_open() or block.suspended then
+    return
+  end
+  local pos = vim.api.nvim_buf_get_extmark_by_id(block.buf, M.ns, block.id, {})
+  if not pos or not pos[1] then
+    return
+  end
+  block.suspended = block.lines
+  local blanks = {}
+  for i = 1, #block.lines do
+    blanks[i] = {}
+  end
+  pcall(vim.api.nvim_buf_set_extmark, block.buf, M.ns, pos[1], 0, {
+    id = block.id,
+    virt_lines = blanks,
+    virt_lines_above = false,
+    priority = 120,
+  })
+end
+
+--- Put the block's content back after the prose window closes.
+function M.resume_block()
+  if not block.suspended or not M.inline_is_open() then
+    block.suspended = nil
+    return
+  end
+  local pos = vim.api.nvim_buf_get_extmark_by_id(block.buf, M.ns, block.id, {})
+  if pos and pos[1] then
+    pcall(vim.api.nvim_buf_set_extmark, block.buf, M.ns, pos[1], 0, {
+      id = block.id,
+      virt_lines = block.suspended,
+      virt_lines_above = false,
+      priority = 120,
+    })
+  end
+  block.suspended = nil
 end
 
 --- Drop the bookkeeping without deleting the extmark -- for when the whole
@@ -573,6 +640,11 @@ function M.close_inline()
     pcall(vim.api.nvim_buf_del_extmark, block.buf, M.ns, block.id)
   end
   block = {}
+end
+
+--- Is the block currently blanked for a prose window?
+function M.block_suspended()
+  return block.suspended ~= nil
 end
 
 --- Attach the step's prose below the anchored line as virtual lines, pushing the
@@ -622,6 +694,7 @@ local function open_inline(opts)
       indent = indent_w,
       width = width,
       height = #lines - 2, -- body rows, excluding the two borders
+      lines = lines,
     }
     -- Make sure the whole block fits on screen: with the anchor centred, a tall
     -- block would run off the bottom.

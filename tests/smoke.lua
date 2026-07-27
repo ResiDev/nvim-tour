@@ -227,6 +227,36 @@ if prose_win == code_win then
   fail 'the prose window did not take focus'
 end
 local prose_buf = vim.api.nvim_get_current_buf()
+
+-- It must land exactly on the block, not near it. `nvim_open_win` positions a
+-- bordered window by its OUTER box, so adding one for the border draws the
+-- title twice, one row down and one column right.
+local geo = render.block_geometry()
+local pcfg = vim.api.nvim_win_get_config(prose_win)
+if not geo then
+  fail 'block_geometry() returned nothing while the block was on screen'
+end
+for _, field in ipairs { 'row', 'col', 'width', 'height' } do
+  if pcfg[field] ~= geo[field] then
+    fail(string.format('prose window %s is %s, block is %s', field, pcfg[field], geo[field]))
+  end
+end
+
+-- ...and the block underneath must be blanked, or it draws through the window.
+if not render.block_suspended() then
+  fail 'the block was not blanked while the prose window was open'
+end
+local suspended = inline_block(vim.api.nvim_win_get_buf(code_win))
+for i, line in ipairs(suspended[4].virt_lines) do
+  if #line > 0 then
+    fail(string.format('blanked block still draws content on row %d', i))
+  end
+end
+-- The rows have to stay reserved, though, or the code below jumps up and the
+-- window is left hovering over a hole that closed.
+if #suspended[4].virt_lines < 3 then
+  fail 'blanking the block collapsed the space it was holding'
+end
 if vim.bo[prose_buf].filetype ~= 'markdown' then
   fail 'the prose window is not markdown'
 end
@@ -246,6 +276,28 @@ if vim.api.nvim_win_is_valid(prose_win) then
 end
 if not vim.endswith(vim.api.nvim_buf_get_name(0), 'src/helper.lua') then
   fail '<CR> in the prose window did not follow the link'
+end
+
+-- Closing must put the block's content back, whatever the exit route.
+tour.goto_step(1)
+require('tour').open_prose()
+vim.api.nvim_feedkeys('q', 'x', false)
+vim.wait(50)
+if render.block_suspended() then
+  fail 'the block stayed blanked after the prose window closed'
+end
+local restored = inline_block(vim.api.nvim_get_current_buf())
+if not restored then
+  fail 'the block did not come back after the prose window closed'
+end
+local drew = false
+for _, line in ipairs(restored[4].virt_lines) do
+  if #line > 0 then
+    drew = true
+  end
+end
+if not drew then
+  fail 'the block came back empty'
 end
 
 -- The footer has to advertise the newer controls too.
