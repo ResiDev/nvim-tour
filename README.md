@@ -57,9 +57,14 @@ Neovim's built-in `]t` / `[t` tag mappings, which are saved and put back rather
 than deleted. `q` shadows macro recording for the duration of a tour; if you
 record macros reflexively, rebind or disable it (see Configuration).
 
-The float never takes focus. You can keep editing while it is open; it follows
-the anchored line as you scroll and gets out of the way rather than covering the
-code it is describing.
+The keys are also printed along the float's bottom border, so you do not have to
+remember them.
+
+The float never takes focus — you can keep editing while it is open. By default
+it is pinned to whichever screen edge is furthest from the step, and the code is
+scrolled so the anchored line sits in the middle of what the float is *not*
+covering. The point is to be able to read around the step, not just at it. Set
+`float.position = 'cursor'` if you would rather it hug the anchored range.
 
 ## The `.tour` format
 
@@ -195,15 +200,19 @@ require('tour').setup {
     width = 64,        -- columns; a value <= 1 is a fraction of &columns
     border = 'rounded',
     max_height = 0.4,  -- fraction of the screen
+    position = 'far',  -- 'far' pins it to the screen edge furthest from the
+                       -- step; 'cursor' hugs the anchored range instead
   },
 }
 ```
 
-Set any mapping to `false` to leave that key alone.
+Set any mapping to `false` to leave that key alone. The float's footer lists
+whichever mappings are enabled, so disabling one removes it from the hint.
 
 Highlight groups, all `default`-linked so your colorscheme wins:
 `TourHighlight` (→ `Search`), `TourVirtText` (→ `Comment`), `TourBroken`
-(→ `DiagnosticVirtualTextError`), `TourFloat`, `TourFloatBorder`, `TourTitle`.
+(→ `DiagnosticVirtualTextError`), `TourFloat`, `TourFloatBorder`, `TourTitle`,
+`TourFooter` (→ `Comment`).
 
 ## Development
 

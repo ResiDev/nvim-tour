@@ -79,9 +79,22 @@ and put back when it stops, not merely deleted.
 Note that `q` shadows macro recording for the duration of a tour. Rebind or
 disable it with `mappings.close_float` if that bothers you (|tour-config|).
 
-The float never takes focus: you can keep editing while it is open, and it
-follows the anchored line as you scroll. It is placed above or below the
-anchored range so that it never covers the code it describes, and hides itself
+The active mappings are printed along the float's bottom border, so the
+controls do not have to be memorised. Disabling a mapping removes it from the
+hint.
+
+                                                            *tour-float-placement*
+The float never takes focus: you can keep editing while it is open. With the
+default `float.position = 'far'` it is pinned to whichever screen edge is
+furthest from the anchored line, and the code is scrolled so that the anchor
+sits in the middle of the region the float is not covering -- so there is as
+much context as possible on both sides of the step.
+
+The edge is chosen once per step and then held, so scrolling never makes the
+float hop from one side of the screen to the other.
+
+With `float.position = 'cursor'` the float hugs the anchored range instead,
+flipping above or below it depending on the space available, and hides itself
 when the anchor scrolls out of view.
 
 ==============================================================================
@@ -232,6 +245,7 @@ Calling setup() is optional. Defaults: >
         width = 64,
         border = 'rounded',
         max_height = 0.4,
+        position = 'far',
       },
     }
 <
@@ -250,6 +264,10 @@ Calling setup() is optional. Defaults: >
 
     float.max_height    Maximum float height as a fraction of the screen.
                         Longer descriptions scroll.
+
+    float.position      'far' (default) pins the float to the screen edge
+                        furthest from the step; 'cursor' hugs the anchored
+                        range. See |tour-float-placement|.
 
 ==============================================================================
 9. HIGHLIGHT GROUPS                                           *tour-highlights*
@@ -270,6 +288,9 @@ TourFloat           Float background.               Links to |hl-NormalFloat|
 TourFloatBorder     Float border.                   Links to |hl-FloatBorder|
                                                                  *hl-TourTitle*
 TourTitle           Float title.                    Links to |hl-FloatTitle|
+                                                                *hl-TourFooter*
+TourFooter          The mapping hints on the float  Links to |hl-Comment|
+                    border.
 
 ==============================================================================
 10. LUA API                                                          *tour-api*

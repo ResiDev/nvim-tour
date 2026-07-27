@@ -24,6 +24,7 @@ function M.setup_highlights()
     TourFloat = 'NormalFloat',
     TourFloatBorder = 'FloatBorder',
     TourTitle = 'FloatTitle',
+    TourFooter = 'Comment',
   }
   for name, target in pairs(links) do
     vim.api.nvim_set_hl(0, name, { link = target, default = true })
@@ -146,36 +147,82 @@ end
 -- The float
 ----------------------------------------------------------------------
 
---- Where to put a `height` x `width` float so it does not cover `loc`.
----@return table|nil win_config
-local function geometry(code_win, loc, width, height)
+--- Screen row of a buffer line in `win`, 1-based, or 0 if it is off screen.
+---
+--- `screenpos()` needs an up-to-date screen and returns 0 when called in the
+--- same tick as the jump that put the line there, which is exactly when we ask.
+--- Fall back to counting from the window's first visible line.
+local function screen_row(win, lnum)
+  local pos = vim.fn.screenpos(win, lnum, 1)
+  if pos.row > 0 then
+    return pos.row
+  end
+  local ok, top = pcall(vim.api.nvim_win_call, win, function()
+    return vim.fn.line 'w0'
+  end)
+  if not ok or lnum < top then
+    return 0
+  end
+  local offset = lnum - top
+  if offset >= vim.api.nvim_win_get_height(win) then
+    return 0
+  end
+  return vim.fn.win_screenpos(win)[1] + offset
+end
+
+--- Where to put a `height` x `width` float so that it does not cover `loc`.
+--- @param side 'top'|'bottom'|nil  keep a previously chosen edge, rather than
+---   letting the float hop across the screen while you scroll
+---@return table|nil win_config, string|nil side
+local function geometry(code_win, loc, width, height, side)
   if not (code_win and vim.api.nvim_win_is_valid(code_win)) then
     return nil
   end
-  local anchor = vim.fn.screenpos(code_win, loc.line, 1)
-  if anchor.row == 0 then
-    return nil -- anchored line is scrolled out of view; nothing to attach to
+
+  local bottom_limit = vim.o.lines - vim.o.cmdheight -- last usable screen row, 1-based
+  height = math.max(1, math.min(height, bottom_limit - 2))
+
+  -- Which screen row is the step anchored to? Falls back to the cursor when the
+  -- anchor has been scrolled out of view.
+  local anchor_row = screen_row(code_win, loc.line)
+  if anchor_row == 0 then
+    anchor_row = screen_row(code_win, vim.api.nvim_win_get_cursor(code_win)[1])
   end
-  local tail = vim.fn.screenpos(code_win, loc.end_line, 1)
-  local end_row = tail.row > 0 and tail.row or anchor.row
 
-  local bottom_limit = vim.o.lines - vim.o.cmdheight
-  local needed = height + 2 -- borders
-  local space_below = bottom_limit - end_row
-  local space_above = anchor.row - 1
-
-  local place_below
-  if space_below >= needed then
-    place_below = true
-  elseif space_above >= needed then
-    place_below = false
+  local row
+  if config().float.position == 'cursor' then
+    -- Hug the anchored range, flipping above/below to whichever side fits.
+    if anchor_row == 0 then
+      return nil
+    end
+    local end_row = screen_row(code_win, loc.end_line)
+    if end_row == 0 then
+      end_row = anchor_row
+    end
+    local needed = height + 2
+    local space_below, space_above = bottom_limit - end_row, anchor_row - 1
+    local below
+    if space_below >= needed then
+      below = true
+    elseif space_above >= needed then
+      below = false
+    else
+      below = space_below >= space_above
+      height = math.max(1, (below and space_below or space_above) - 2)
+    end
+    row = below and (end_row + 1) or (anchor_row - 2 - height)
   else
-    place_below = space_below >= space_above
-    height = math.max(1, (place_below and space_below or space_above) - 2)
+    -- Default: get out of the way. Pin the float to whichever edge of the screen
+    -- is furthest from the anchored line, so the code around the step -- which
+    -- is the code you actually need to read -- stays uncovered. The side is
+    -- chosen once per step and then held, so scrolling never makes it hop.
+    if not side then
+      side = (anchor_row > 0 and anchor_row <= bottom_limit / 2) and 'bottom' or 'top'
+    end
+    row = side == 'bottom' and (bottom_limit - height - 1) or 1
   end
 
-  local row = place_below and (end_row + 1) or (anchor.row - 2 - height)
-  row = math.max(0, row)
+  row = math.max(0, math.min(row, bottom_limit - height - 1))
 
   local win_col = vim.fn.win_screenpos(code_win)[2]
   local col = math.max(0, win_col - 1)
@@ -183,7 +230,58 @@ local function geometry(code_win, loc, width, height)
     col = math.max(0, vim.o.columns - width - 2)
   end
 
-  return { relative = 'editor', row = row, col = col, width = width, height = height }
+  return { relative = 'editor', row = row, col = col, width = width, height = height }, side
+end
+
+--- The `]t next  [t prev  q close` hint along the bottom border, built from the
+--- mappings that are actually live.
+---@return string|nil
+local function footer()
+  local maps = config().mappings
+  local order = {
+    { 'next', 'next' },
+    { 'prev', 'prev' },
+    { 'focus_float', 'scroll' },
+    { 'close_float', 'close' },
+  }
+  local parts = {}
+  for _, entry in ipairs(order) do
+    local lhs = maps[entry[1]]
+    if lhs and lhs ~= '' then
+      parts[#parts + 1] = string.format('%s %s', lhs, entry[2])
+    end
+  end
+  if #parts == 0 then
+    return nil
+  end
+  return ' ' .. table.concat(parts, '  ') .. ' '
+end
+
+--- `zz` centres the anchor in the whole window, which puts it off-centre in the
+--- part of the window you can still see. Scroll so it sits in the middle of the
+--- code the float is *not* covering, giving you as much context on both sides of
+--- the step as the space allows.
+local function centre_beside_float(code_win, loc, geo)
+  local win_top = vim.fn.win_screenpos(code_win)[1]
+  local win_bottom = win_top + vim.api.nvim_win_get_height(code_win) - 1
+  local float_top, float_bottom = geo.row, geo.row + geo.height + 1
+
+  local first, last
+  if float_top <= win_top then
+    first, last = math.max(win_top, float_bottom + 1), win_bottom
+  else
+    first, last = win_top, math.min(win_bottom, float_top - 1)
+  end
+
+  local visible = last - first + 1
+  if visible < 3 then
+    return
+  end
+  local offset = (first - win_top) + math.floor(visible / 2)
+  local topline = math.max(1, loc.line - offset)
+  pcall(vim.api.nvim_win_call, code_win, function()
+    vim.fn.winrestview { topline = topline }
+  end)
 end
 
 --- Close the float, leaving the rest of the tour alone.
@@ -207,7 +305,7 @@ function M.reposition()
   if not M.float_is_open() then
     return
   end
-  local geo = geometry(float.code_win, float.loc, float.width, float.height)
+  local geo = geometry(float.code_win, float.loc, float.width, float.height, float.side)
   if not geo then
     M.close_float()
     return
@@ -215,6 +313,8 @@ function M.reposition()
   geo.title = float.title
   geo.title_pos = 'left'
   geo.border = config().float.border
+  geo.footer = footer()
+  geo.footer_pos = geo.footer and 'right' or nil
   pcall(vim.api.nvim_win_set_config, float.win, geo)
 end
 
@@ -254,7 +354,7 @@ function M.open_float(opts)
   local max_height = math.floor((vim.o.lines - vim.o.cmdheight) * cfg.max_height)
   local height = math.max(1, math.min(#lines, max_height))
 
-  local geo = geometry(opts.code_win, opts.loc, width, height)
+  local geo, side = geometry(opts.code_win, opts.loc, width, height)
   if not geo then
     return
   end
@@ -269,6 +369,8 @@ function M.open_float(opts)
   geo.border = cfg.border
   geo.title = opts.title
   geo.title_pos = 'left'
+  geo.footer = footer()
+  geo.footer_pos = geo.footer and 'right' or nil
   geo.noautocmd = true
   -- Focusable so `<C-w>w` can reach it to scroll long prose, but we never move
   -- the cursor there ourselves -- the point is to keep editing uninterrupted.
@@ -279,7 +381,8 @@ function M.open_float(opts)
   vim.wo[win].linebreak = true
   vim.wo[win].conceallevel = 2
   vim.wo[win].concealcursor = 'nvic'
-  vim.wo[win].winhighlight = 'Normal:TourFloat,FloatBorder:TourFloatBorder,FloatTitle:TourTitle'
+  vim.wo[win].winhighlight =
+    'Normal:TourFloat,FloatBorder:TourFloatBorder,FloatTitle:TourTitle,FloatFooter:TourFooter'
 
   float = {
     win = win,
@@ -289,7 +392,12 @@ function M.open_float(opts)
     width = width,
     height = geo.height,
     title = opts.title,
+    side = side,
   }
+
+  if cfg.position ~= 'cursor' then
+    centre_beside_float(opts.code_win, opts.loc, geo)
+  end
 end
 
 --- Move the keyboard focus into the float (for scrolling long prose).

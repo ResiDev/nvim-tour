@@ -29,6 +29,11 @@ M.config = {
     border = 'rounded',
     --- Cap on the float's height, as a fraction of the screen.
     max_height = 0.4,
+    --- `'far'` pins the float to the screen edge furthest from the anchored
+    --- line, keeping the code around the step readable. `'cursor'` hugs the
+    --- anchored range instead.
+    ---@type 'far'|'cursor'
+    position = 'far',
   },
 }
 

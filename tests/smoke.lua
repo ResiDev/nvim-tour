@@ -81,6 +81,28 @@ if vim.api.nvim_get_current_win() == render.float_win() then
   fail 'the float stole focus'
 end
 
+-- The float must not sit on top of the code it is describing.
+local code_win = vim.api.nvim_get_current_win()
+local wcfg = vim.api.nvim_win_get_config(render.float_win())
+local anchor_row = vim.fn.screenpos(code_win, vim.api.nvim_win_get_cursor(code_win)[1], 1).row
+local float_top, float_bottom = wcfg.row, wcfg.row + wcfg.height + 1 -- 1-based, borders included
+if anchor_row >= float_top and anchor_row <= float_bottom then
+  fail(string.format('float (rows %d-%d) covers the anchored line (row %d)', float_top, float_bottom, anchor_row))
+end
+
+-- The controls have to be discoverable without reading the docs.
+local footer = wcfg.footer
+if type(footer) == 'table' then
+  footer = table.concat(vim.tbl_map(function(chunk)
+    return type(chunk) == 'table' and chunk[1] or chunk
+  end, footer))
+end
+for _, key in ipairs { ']t', '[t', 'q' } do
+  if not (footer or ''):find(key, 1, true) then
+    fail(string.format('float footer does not mention %s (got %s)', key, vim.inspect(wcfg.footer)))
+  end
+end
+
 -- The pattern anchor must survive edits above it.
 vim.api.nvim_buf_set_lines(0, 0, 0, false, { '-- a new header', '-- and another' })
 tour.next()
