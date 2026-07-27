@@ -8,13 +8,13 @@
       "file": "plugin/tour.lua",
       "pattern": "vim\\.g\\.loaded_tour = true",
       "title": "Everything that runs at startup",
-      "description": "This file, and only this file, is read when Neovim starts.\n\nIt defines the commands, and every one of their bodies is a `require` call, so nothing else in the plugin is loaded until you actually run one. That is the entire startup cost: one guard variable and a handful of command definitions."
+      "description": "This file, and only this file, is read when Neovim starts.\n\nIt defines the commands, and every one of their bodies is a `require` call, so nothing else in the plugin is loaded until you actually run one. That is the entire startup cost: one guard variable and a handful of command definitions.\n\nTry it: press `<CR>` to jump straight to [the resolver](lua/tour/resolve.lua), or `gO` to step inside this block, where `gf` works on a bare path like lua/tour/parse.lua."
     },
     {
       "file": "lua/tour/init.lua",
       "symbol": "M.start",
       "title": "`:Tour` with no argument",
-      "description": "So `:Tour` lands here.\n\nThe important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, reports the ones that failed, and hands a validated tour to the session. Choosing is separated from playing.\n\nNote how this step is anchored, too — `\"symbol\": \"M.start\"` rather than a line number or a regex. More on that in [step 6](#6)."
+      "description": "So `:Tour` lands here.\n\nThe important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, reports the ones that failed, and hands a validated tour to the session. Choosing is separated from playing.\n\nNote how this step is anchored, too — `\"symbol\": \"M.start\"` rather than a line number or a regex. More on that in [step 6](#6) — press `<CR>` to jump there."
     },
     {
       "file": "lua/tour/parse.lua",
@@ -26,7 +26,7 @@
       "file": "lua/tour/resolve.lua",
       "symbol": "M.step",
       "title": "The rule the whole plugin is built around",
-      "description": "This function decides where a step points, and it is pure: a step plus the file's lines, nothing else.\n\nRead the order — `pattern`, `symbol`, `selection`, `line`. Now read what happens when `pattern` fails: it returns an error. It does **not** try `line` next.\n\nThat is deliberate. A tour that silently lands on the wrong line while showing confident prose about it is worse than no tour at all."
+      "description": "This function decides where a step points, and it is pure: a step plus the file's lines, nothing else.\n\nRead the order — `pattern`, `symbol`, `selection`, `line`. Now read what happens when `pattern` fails: it returns an error. It does **not** try `line` next.\n\nThat is deliberate. A tour that silently lands on the wrong line while showing confident prose about it is worse than no tour at all.\n\nCompare the two refusals directly: [the symbol path](lua/tour/resolve.lua#no definition named) and [the pattern path](lua/tour/resolve.lua#did not match anything)."
     },
     {
       "file": "lua/tour/resolve.lua",
@@ -44,7 +44,7 @@
       "file": "lua/tour/check.lua",
       "symbol": "M.run",
       "title": "How the agent checks its own work",
-      "description": "That regression was not found by a human. It was found by `nvim --headless -c 'TourCheck' -c 'qall'`, which resolves every anchor of every tour and exits non-zero if any fail.\n\nThis is the point of the whole design. An agent writes a tour, then runs this and reads its own homework back before claiming it is done — instead of you discovering step 4 is wrong halfway through a walkthrough."
+      "description": "That regression was not found by a human. It was found by `nvim --headless -c 'TourCheck' -c 'qall'`, which resolves every anchor of every tour and exits non-zero if any fail.\n\nThis is the point of the whole design. An agent writes a tour, then runs this and reads its own homework back before claiming it is done — instead of you discovering step 4 is wrong halfway through a walkthrough.\n\nSee it work: [the report format](lua/tour/check.lua#function M\\.format), or [the Makefile target](Makefile:6) that runs it."
     },
     {
       "file": "lua/tour/session.lua",
@@ -56,13 +56,13 @@
       "file": "lua/tour/inline.lua",
       "symbol": "M.build",
       "title": "Why the prose is not a window",
-      "description": "A floating window has to go *somewhere*, and every somewhere covers code you wanted to read.\n\nSo by default the prose is not a window at all. This builds `virt_lines` — virtual rows that Neovim inserts into the buffer's layout without touching its text, pushing the code below the anchor down, the way an inline image pushes text down in a word processor.\n\nNothing can be covered, because nothing is on top of anything. You are reading this in it right now."
+      "description": "A floating window has to go *somewhere*, and every somewhere covers code you wanted to read.\n\nSo by default the prose is not a window at all. This builds `virt_lines` — virtual rows that Neovim inserts into the buffer's layout without touching its text, pushing the code below the anchor down, the way an inline image pushes text down in a word processor.\n\nNothing can be covered, because nothing is on top of anything. You are reading this in it right now.\n\nThe wrapping behind it is [wrap_segments](lua/tour/inline.lua#function M\\.wrap_segments), which had to be rewritten once — see [why](lua/tour/inline.lua#invisible to the line breaker)."
     },
     {
       "file": "lua/tour/theme.lua",
       "symbol": "M.groups",
       "title": "Why it does not look pasted on",
-      "description": "The first version linked these colours to `NormalFloat` and `Search`, and the block read as a foreign object dropped onto the buffer — because it was one. `NormalFloat` is a different surface, usually a different black.\n\nEvery colour here is mixed from your own `Normal` plus one accent lifted from the colorscheme, so the block is the page you are already on, raised a few percent. If `Normal` has no background, neither does this — transparent setups stay transparent."
+      "description": "The first version linked these colours to `NormalFloat` and `Search`, and the block read as a foreign object dropped onto the buffer — because it was one. `NormalFloat` is a different surface, usually a different black.\n\nEvery colour here is mixed from your own `Normal` plus one accent lifted from the colorscheme, so the block is the page you are already on, raised a few percent. If `Normal` has no background, neither does this — transparent setups stay transparent.\n\nThe colour maths is [blend](lua/tour/theme.lua#function M\\.blend); the palette is read in [palette](lua/tour/theme.lua#function M\\.palette)."
     },
     {
       "file": "lua/tour/render.lua",

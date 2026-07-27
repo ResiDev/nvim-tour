@@ -157,6 +157,36 @@ end
 -- Playback
 ----------------------------------------------------------------------
 
+--- Show `path` in `win`, reusing an existing buffer rather than reloading it.
+---
+--- `:edit` is not good enough here: it refuses on a modified buffer, and it
+--- propagates any exception thrown by another plugin's FileType or BufReadPost
+--- autocmd. Neither is our bug, but both would take the tour down. bufadd and
+--- bufload leave the buffer loaded and readable either way, so we check that
+--- rather than trusting the call.
+---@param win integer
+---@param path string
+---@return integer|nil bufnr, string|nil err
+local function show_file(win, path)
+  local bufnr = vim.fn.bufadd(path)
+  if not vim.api.nvim_buf_is_loaded(bufnr) then
+    pcall(vim.fn.bufload, bufnr)
+  end
+  if not vim.api.nvim_buf_is_loaded(bufnr) then
+    return nil, 'could not be loaded'
+  end
+  pcall(function()
+    vim.bo[bufnr].buflisted = true
+  end)
+  if vim.api.nvim_win_get_buf(win) ~= bufnr then
+    local ok, err = pcall(vim.api.nvim_win_set_buf, win, bufnr)
+    if not ok then
+      return nil, tostring(err)
+    end
+  end
+  return bufnr
+end
+
 function M.active()
   return state ~= nil
 end
@@ -215,28 +245,9 @@ function M.goto_step(index)
   if not stat or stat.type == 'directory' then
     broken = string.format('`%s` does not exist under %s', step.file, state.root)
   else
-    -- bufadd/bufload rather than `:edit`, so a buffer you have already opened
-    -- and edited is reused as-is instead of being reloaded out from under you.
-    local target = vim.fn.bufadd(path)
-    if not vim.api.nvim_buf_is_loaded(target) then
-      -- Another plugin's FileType/BufReadPost autocmd throwing is not our
-      -- problem to fix, but it must not derail the tour: the buffer still ends
-      -- up loaded and readable, so check that rather than trusting the call.
-      pcall(vim.fn.bufload, target)
-    end
-
-    if not vim.api.nvim_buf_is_loaded(target) then
-      broken = string.format('`%s` could not be loaded', step.file)
-    else
-      pcall(function()
-        vim.bo[target].buflisted = true
-      end)
-      if vim.api.nvim_win_get_buf(win) ~= target then
-        local ok, werr = pcall(vim.api.nvim_win_set_buf, win, target)
-        if not ok then
-          broken = string.format('could not show `%s`: %s', step.file, werr)
-        end
-      end
+    local _, oerr = show_file(win, path)
+    if oerr then
+      broken = string.format('`%s` %s', step.file, oerr)
     end
 
     if not broken then
@@ -339,7 +350,13 @@ function M.open_target(target)
     return notify(string.format('link target does not exist: %s', path), vim.log.levels.WARN)
   end
 
-  vim.cmd('edit ' .. vim.fn.fnameescape(full))
+  local win = playback_win()
+  vim.api.nvim_set_current_win(win)
+  local _, oerr = show_file(win, full)
+  if oerr then
+    return notify(string.format('could not open %s: %s', path, oerr), vim.log.levels.WARN)
+  end
+
   if anchor then
     local found = resolve.find_pattern(anchor, vim.api.nvim_buf_get_lines(0, 0, -1, false))
     if found then

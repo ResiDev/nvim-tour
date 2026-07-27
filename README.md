@@ -197,8 +197,13 @@ sensible fallback in another editor.
 You cannot put a cursor **in** the inline prose — it is virtual text, so there
 is no buffer position there and nothing for `gf` to sit on. That is what `gO`
 (`:TourOpen`) is for: it opens the same description as real markdown text in a
-focusable window, with `path` set to the repo root, so `gf`, `/`, `y` and `<CR>`
-all work normally. `q` or `<Esc>` closes it.
+window placed **exactly on top of the block**, at the same position, width and
+height, so it reads as stepping into the prose rather than opening something
+else. `path` is set to the repo root, so `gf`, `/`, `y` and `<CR>` all work
+normally. `q` or `<Esc>` closes it and you are back on the code.
+
+Link targets are verified by `:TourCheck` too — a dead link is the same defect
+as a dead anchor.
 
 | Target | |
 | --- | --- |

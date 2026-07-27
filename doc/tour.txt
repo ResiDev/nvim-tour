@@ -321,7 +321,9 @@ they occupy screen rows but no buffer positions, so there is nothing for |gf|,
 |/| or |y| to act on.
 
 `gO`, or |:TourOpen|, is the way in. It opens the same description as real
-markdown text in a focusable floating window, with 'path' set to the
+markdown text in a window placed exactly on top of the inline block -- same
+position, same width, same height -- so it reads as stepping into the prose
+rather than opening something else somewhere else. 'path' is set to the
 repository root so that repo-relative paths resolve. Inside it:
 
     gf          open the file under the cursor
@@ -348,6 +350,11 @@ has just written a tour verifies its own work before handing it over: >
 
     1 problem
 <
+Link targets are checked as well as anchors: a link to a missing file, to a
+line past the end of one, to a pattern that no longer matches, or to a step
+number that does not exist is reported the same way. A dead link is the same
+defect as a dead anchor.
+
 Interactively, |:TourCheck| fills the quickfix list with the broken steps,
 each pointing at the line of the `.tour` file where the fix goes, and reports
 the summary with |vim.notify()|.

@@ -29,6 +29,53 @@ local M = {}
 ---@field error string|nil     set when the file did not even parse
 ---@field steps tour.StepReport[]
 
+--- Verify the link targets in one step's prose.
+---
+--- Links rot exactly like anchors do, and a dead link is the same kind of
+--- defect: prose that confidently points somewhere wrong.
+---@param step tour.Step
+---@param root string
+---@param step_count integer
+---@return string[] problems
+function M.check_links(step, root, step_count)
+  local resolve = require 'tour.resolve'
+  local problems = {}
+
+  for _, link in ipairs(require('tour.inline').links(step.description)) do
+    local target = vim.trim(link.target)
+    local step_ref = target:match '^#(%d+)$' or target:match '^step:(%d+)$'
+
+    if step_ref then
+      local n = tonumber(step_ref)
+      if n < 1 or n > step_count then
+        problems[#problems + 1] = string.format('link [%s] points at step %d of %d', link.label, n, step_count)
+      end
+    elseif not target:match '^%a[%w+.-]*://' then
+      local path, anchor = target:match '^([^#]+)#(.+)$'
+      local lnum
+      if not path then
+        path, lnum = target:match '^(.-):(%d+)$'
+      end
+      path = path or target
+
+      local lines = resolve.read_lines(root .. '/' .. (path:gsub('^%./', '')))
+      if not lines then
+        problems[#problems + 1] = string.format('link [%s] points at a missing file: %s', link.label, path)
+      elseif anchor then
+        local _, perr = resolve.find_pattern(anchor, lines)
+        if perr then
+          problems[#problems + 1] = string.format('link [%s]: %s in %s', link.label, perr, path)
+        end
+      elseif lnum and tonumber(lnum) > #lines then
+        problems[#problems + 1] =
+          string.format('link [%s] points at line %s of %s, which has %d', link.label, lnum, path, #lines)
+      end
+    end
+  end
+
+  return problems
+end
+
 --- Resolve every anchor of every tour.
 ---@param only string|nil restrict to one tour by name
 ---@return { ok: boolean, root: string, dir: string, tours: tour.TourReport[], problems: integer }
@@ -51,10 +98,11 @@ function M.run(only)
         local tour_ok = true
         for i, step in ipairs(tour.steps) do
           local loc, rerr = resolve.locate(step, root)
-          if not loc then
+          local link_problems = M.check_links(step, root, #tour.steps)
+          if not loc or #link_problems > 0 then
             tour_ok = false
             report.ok = false
-            report.problems = report.problems + 1
+            report.problems = report.problems + (loc and 0 or 1) + #link_problems
           end
           steps[i] = {
             index = i,
@@ -64,6 +112,7 @@ function M.run(only)
             via = loc and loc.via,
             line = loc and loc.line,
             error = rerr,
+            links = link_problems,
           }
         end
         report.tours[#report.tours + 1] =
@@ -93,18 +142,23 @@ function M.format(report)
         if not step.ok then
           bad = bad + 1
         end
+        bad = bad + #(step.links or {})
       end
       out[#out + 1] = string.format(
-        '%s %s: %d step%s, %d unresolved',
+        '%s %s: %d step%s, %d problem%s',
         bad == 0 and 'ok  ' or 'FAIL',
         tour.name,
         #tour.steps,
         #tour.steps == 1 and '' or 's',
-        bad
+        bad,
+        bad == 1 and '' or 's'
       )
       for _, step in ipairs(tour.steps) do
         if not step.ok then
           out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, step.error)
+        end
+        for _, problem in ipairs(step.links or {}) do
+          out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, problem)
         end
       end
     end
@@ -127,13 +181,22 @@ function M.quickfix(report)
       items[#items + 1] = { filename = tour.path, lnum = 1, text = tour.error, type = 'E' }
     end
     for _, step in ipairs(tour.steps or {}) do
+      local lnum = (not step.ok or #(step.links or {}) > 0) and (M.step_line(tour.path, step.index) or 1) or nil
       if not step.ok then
         items[#items + 1] = {
           filename = tour.path,
           -- The line of the step's entry in the JSON, so `:cnext` lands on it.
-          lnum = M.step_line(tour.path, step.index) or 1,
+          lnum = lnum,
           text = string.format('step %d (%s): %s', step.index, step.file, step.error),
           type = 'E',
+        }
+      end
+      for _, problem in ipairs(step.links or {}) do
+        items[#items + 1] = {
+          filename = tour.path,
+          lnum = lnum,
+          text = string.format('step %d (%s): %s', step.index, step.file, problem),
+          type = 'W',
         }
       end
     end

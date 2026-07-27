@@ -462,15 +462,27 @@ function M.open_prose_window(opts)
     vim.bo[buf].path = opts.root .. ',' .. opts.root .. '/**'
   end)
 
-  local width = math.max(40, math.min(cfg.width + 10, vim.o.columns - 8))
-  local height = math.max(5, math.min(#lines + 2, math.floor(vim.o.lines * 0.6)))
+  -- Land exactly on the inline block when there is one, so this reads as
+  -- stepping *into* the prose rather than opening something else somewhere else.
+  local geo = M.block_geometry()
+  if not geo then
+    local width = math.max(40, math.min(cfg.width + 10, vim.o.columns - 8))
+    local height = math.max(5, math.min(#lines + 2, math.floor(vim.o.lines * 0.6)))
+    geo = {
+      relative = 'editor',
+      row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
+      col = math.max(0, math.floor((vim.o.columns - width) / 2)),
+      width = width,
+      height = height,
+    }
+  end
 
   local win = vim.api.nvim_open_win(buf, true, {
-    relative = 'editor',
-    row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
-    col = math.max(0, math.floor((vim.o.columns - width) / 2)),
-    width = width,
-    height = height,
+    relative = geo.relative,
+    row = geo.row,
+    col = geo.col,
+    width = geo.width,
+    height = geo.height,
     style = 'minimal',
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
     title = ' ' .. vim.trim(opts.title) .. ' ',
@@ -526,6 +538,30 @@ function M.block_buf()
   return block.buf
 end
 
+--- Screen geometry of the inline block, in `nvim_open_win` terms, so a window
+--- can be placed exactly on top of it.
+---@return table|nil
+function M.block_geometry()
+  if not M.inline_is_open() or not (block.win and vim.api.nvim_win_is_valid(block.win)) then
+    return nil
+  end
+  local anchor_row = screen_row(block.win, block.line)
+  if anchor_row == 0 then
+    return nil -- the block has been scrolled off; nothing to land on
+  end
+  local info = vim.fn.getwininfo(block.win)[1]
+  local left = vim.fn.win_screenpos(block.win)[2] - 1 + info.textoff + block.indent
+  return {
+    relative = 'editor',
+    -- The block's border sits on the row below the anchor; its content starts
+    -- one further down, and that is where the window's own content goes.
+    row = anchor_row + 1,
+    col = left + 1,
+    width = block.width,
+    height = math.max(1, block.height),
+  }
+end
+
 --- Drop the bookkeeping without deleting the extmark -- for when the whole
 --- namespace has already been cleared out from under it.
 function M.forget_block()
@@ -578,7 +614,15 @@ local function open_inline(opts)
     priority = 120,
   })
   if ok then
-    block = { buf = bufnr, id = id }
+    block = {
+      buf = bufnr,
+      id = id,
+      win = opts.code_win,
+      line = opts.loc.end_line,
+      indent = indent_w,
+      width = width,
+      height = #lines - 2, -- body rows, excluding the two borders
+    }
     -- Make sure the whole block fits on screen: with the anchor centred, a tall
     -- block would run off the bottom.
     local height = #lines + 1

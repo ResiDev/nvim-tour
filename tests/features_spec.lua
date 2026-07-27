@@ -131,6 +131,7 @@ t.describe('check: reporting', function()
     local lines = check.format(report)
     contains(lines[1], 'ok')
     contains(lines[1], '1 step,')
+    contains(lines[1], '0 problems')
     contains(lines[#lines], '1 tour(s) ok')
   end)
 
