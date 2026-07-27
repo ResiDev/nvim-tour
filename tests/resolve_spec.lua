@@ -26,8 +26,9 @@ t.describe('resolve: js_to_vim', function()
     { 'a{2,3}', 'a{2,3}' },
     { 'a+?', 'a{-1,}' },
     { 'a*?', 'a{-}' },
-    { '^\\s*return\\b', '^\\s*return>' },
-    { '\\bexport\\b', '<export>' },
+    -- `\b` and `\B` are asserted by behaviour, not by text: they expand to a
+    -- lookaround pair that says nothing useful when spelled out here. See
+    -- 'JavaScript flavour fidelity' below.
     { '[a-z_]+', '[a-z_]+' },
     { '[\\w]+', '[0-9A-Za-z_]+' },
     { 'x = {}', 'x \\= \\{\\}' },
@@ -49,7 +50,6 @@ t.describe('resolve: js_to_vim', function()
     { '(?=foo)', 'lookaround' },
     { '(?<name>x)', 'lookaround' },
     { '(a)\\1', 'backreference' },
-    { '\\Bfoo', '\\B' },
     { 'a\\', 'trailing backslash' },
     { '[abc', 'unterminated' },
     { '[\\S]', 'negated class' },
@@ -68,6 +68,114 @@ t.describe('resolve: js_to_vim', function()
       local re, err = resolve.compile(case[1])
       falsy(err, case[1])
       truthy(re, case[1])
+    end
+  end)
+end)
+
+-- Lines chosen so that every word boundary in the cases below falls in a
+-- different kind of place: against punctuation, whitespace, a line edge, a
+-- hyphen, and the start of the string.
+local BLINES = {
+  'local M = {}', -- 1
+  'function M.compute(decks)', -- 2
+  '  end, 0)', -- 3
+  '  matched? yes!', -- 4
+  'export function step(', -- 5
+  '  a\tb', -- 6
+  'prefix-suffix ~= end', -- 7
+}
+
+t.describe('resolve: JavaScript flavour fidelity', function()
+  -- Every expectation here is what a real JS engine returns, taken from
+  -- `make fuzz` (see tests/fuzz/differential.mjs). Each line is a case the
+  -- translator got wrong before that harness existed, so they are regressions
+  -- rather than examples -- the shape of the pattern is the point, not the text.
+  local cases = {
+    -- `\b` used to be guessed as either `\<` or `\>` by peeking at the
+    -- neighbouring source characters. Every case where the neighbour is not a
+    -- plain word character was silently wrong or refused outright.
+    { [[\bexport\b]], 5, 0, 6 },
+    { [[\b\.]], 2, 10, 11 },
+    { [[\b\)]], 2, 24, 25 },
+    { [[\s\b]], 1, 5, 6 },
+    { [[\b\b]], 1, 0, 0 },
+    { [[\bend\b]], 3, 2, 5 },
+    { [[\bx?$]], 6, 5, 5 },
+    { [==[[A-Z\s]\b]==], 1, 5, 6 },
+    { [[\b-]], 7, 6, 7 },
+    { [[\bsuffix]], 7, 7, 13 },
+    -- `\B` was refused as having no equivalent; it is the same assertion with
+    -- both negations flipped.
+    { [[\Bnd]], 3, 3, 5 },
+    { [[\B\B]], 1, 1, 1 },
+    -- Expanding `\w` and friends inside `[...]` leaves a bare character next to
+    -- any `-`, which Vim reads as a range: `[\s-z]` became "tab through z".
+    -- JS cannot range to or from a shorthand class, so the `-` is a literal.
+    { [==[[\s-z]]==], 1, 5, 6 },
+    { [==[[\w-]+]==], 1, 0, 5 },
+    { [==[[a-\w]]==], 1, 0, 1 },
+    -- ...but a `-` between two real endpoints is still a range.
+    { [==[[a-z]+]==], 1, 0, 5 },
+    -- `[^]` is JS for "any character", not "not a literal ]".
+    { '[^]', 1, 0, 1 },
+  }
+  for _, case in ipairs(cases) do
+    local pat, line, col, end_col = case[1], case[2], case[3], case[4]
+    t.it(string.format('matches /%s/ where JavaScript does', pat), function()
+      local loc, err = resolve.find_pattern(pat, BLINES)
+      falsy(err, pat)
+      truthy(loc, pat)
+      eq(loc.line, line, pat)
+      eq(loc.col, col, pat)
+      eq(loc.end_col, end_col, pat)
+    end)
+  end
+
+  local no_match = {
+    { [[M\B]], 'M is always at the end of a word here' },
+    { [[x\Bb]], 'the boundary between x and b is a real one' },
+    { [==[[\d]-[\d]]==], 'no digit-hyphen-digit anywhere' },
+    { 'a{,3}', 'JS needs a lower bound, so this is the literal text `a{,3}`' },
+    { '[^]a]', '"any character" then a literal `a]`' },
+  }
+  for _, case in ipairs(no_match) do
+    t.it(string.format('finds no match for /%s/, as JavaScript does not (%s)', case[1], case[2]), function()
+      local loc, err = resolve.find_pattern(case[1], BLINES)
+      falsy(loc, case[1])
+      contains(err, 'did not match')
+    end)
+  end
+
+  t.it('refuses `[]`, which can never match anything', function()
+    local got, err = resolve.js_to_vim '[]x]'
+    falsy(got)
+    contains(err, 'empty character class')
+  end)
+
+  t.it('answers a pathological pattern instead of hanging on it', function()
+    -- A quantified group whose body is also quantified is exponential to
+    -- backtrack. Vim's NFA engine handles it; left on 'auto', Vim silently falls
+    -- back to its backtracking engine for patterns it finds too complex, and
+    -- this one then never returns -- a frozen editor on arrival at the step,
+    -- which is why `compile` pins the engine with `\%#=2`.
+    --
+    -- If this regresses, it hangs rather than fails. That is the nature of the
+    -- bug being guarded against.
+    local re = assert(resolve.compile [[(\b[^.]{2,})+\b\([-a]{2}?]])
+    local started = vim.uv.hrtime()
+    re:match_str '  private readonly cache = new Map<string, number>();'
+    local ms = (vim.uv.hrtime() - started) / 1e6
+    truthy(ms < 3000, string.format('took %.0f ms', ms))
+  end)
+
+  t.it('never emits a pattern Vim cannot compile', function()
+    -- The `[\w-\]]` shape used to produce the invalid collection
+    -- `[0-9A-Za-z_-\]]`. Reported as broken rather than mistranslated, which
+    -- held the invariant, but it is a legal JS pattern.
+    for _, pat in ipairs { [==[[\w-\]]]==], [==[[\s-]]==], [==[[\d-\w]]==], [[\b\b\b]], [[\B\b]] } do
+      local re, err = resolve.compile(pat)
+      falsy(err, pat)
+      truthy(re, pat)
     end
   end)
 end)

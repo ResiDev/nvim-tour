@@ -263,17 +263,42 @@ Supported ~
     groups and non-capturing groups           `(a|b)`  `(?:ab)`
     alternation                               `|`
     quantifiers, greedy and lazy              `* + ? {2,5} *? +?`
-    anchors                                   `^ $ \b`
+    anchors and boundaries                    `^ $ \b \B`
 
 Refused ~
     lookahead and lookbehind                  `(?=…)` `(?!…)` `(?<=…)`
     named groups                              `(?<name>…)`
     backreferences                            `\1`
-    non-word-boundary                         `\B`
-    unicode and hex escapes                   `A` `\x41`
+    unicode and hex escapes                   `\uFFFF` `\x41`
+    the empty class, which matches nothing    `[]`
 
 Refused constructs mark the step broken with an explanation rather than being
 approximated, for the reason given in |tour-broken-steps|.
+
+                                                        *tour-pattern-fidelity*
+JavaScript semantics are followed rather than Vim's where the two differ, since
+a `pattern` is written as a JS regex:
+
+    `\b` and `\B` are the JS assertions about `[0-9A-Za-z_]`, not Vim's `\<`
+    and `\>`, which follow 'iskeyword'.
+    `[]` matches nothing and `[^]` matches anything, as in JS -- Vim would read
+    the `]` as an ordinary member of the class.
+    `[\w-z]` is a word character, a hyphen, or `z`. JS cannot range from a
+    shorthand class, so the `-` is a literal.
+    `{,3}` is not a quantifier in JS; it is the four literal characters.
+
+One difference is known and deliberately left: ECMAScript rejects an iteration
+of a quantified group that matched nothing and backtracks into a longer one,
+where Vim does not, so `(.*?)?` matches one character in JS and none here. It
+only shows up in patterns that already match at the start of every line, which
+no useful anchor does.
+
+A pattern is always matched with Vim's NFA engine (`\%#=2`), never the
+backtracking one. Vim chooses between them by pattern complexity, and the
+backtracking engine is exponential: a quantified group whose body is also
+quantified -- `(\b[^.]{2,})+\(` -- does not return on a fifty-character line,
+which would freeze Neovim on arrival at the step. Where the NFA engine cannot
+cope it reports no match, so the step is marked broken rather than hanging.
 
 ==============================================================================
 SYMBOL ANCHORS                                                  *tour-symbols*

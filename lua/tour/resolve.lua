@@ -20,6 +20,23 @@ local VIM_PASSTHROUGH = { [')'] = true, ['|'] = true, ['^'] = true, ['$'] = true
 -- the JS source intended them literally.
 local VIM_NEEDS_ESCAPE = '[{}%[%]<>=@%%&~/]'
 
+-- JS `\b` is "a boundary between a word character and a non-word character or an
+-- edge of the string". Vim's `\<` and `\>` are the two halves of that, but which
+-- half applies depends on the *text* at the match position, not on the pattern,
+-- so it cannot be decided while translating; and both follow 'iskeyword', which
+-- JS's fixed `[0-9A-Za-z_]` does not. Spelling the assertion out with lookaround
+-- is exact, position-independent, and independent of the user's options.
+--
+-- Read as: (not preceded by a word char AND followed by one) OR (preceded by one
+-- AND not followed by one). `\B` is the same two clauses with the negations
+-- swapped: both sides word, or neither.
+--
+-- The lookbehinds cost something -- scanning a 3000-line file for a pattern
+-- containing `\b` takes ~130ms against ~0.2ms without one -- but that is per
+-- whole-file scan, once per step, and exactness is the point of the module.
+local WORD_BOUNDARY = [[%(\w@<!\w@=|\w@<=\w@!)]]
+local NOT_WORD_BOUNDARY = [[%(\w@<=\w@=|\w@<!\w@!)]]
+
 -- Node types whose `name` field is a definition, across the grammars people
 -- actually tour. Matched as substrings, so `function_declaration`,
 -- `function_definition` and `local_function` all land.
@@ -54,22 +71,43 @@ local CLASS_IN_COLLECTION = {
 local function translate_collection(js, i)
   local out = { '[' }
   local j = i + 1
-  if js:sub(j, j) == '^' then
+  local negated = js:sub(j, j) == '^'
+  if negated then
     out[#out + 1] = '^'
     j = j + 1
   end
-  -- A `]` in first position is a literal in both flavours.
+  -- Where Perl and Vim read a leading `]` as a literal member, JS closes the
+  -- collection there: `[]` is the class that matches nothing and `[^]` the one
+  -- that matches anything. Following Vim here would silently widen `[]x]` from
+  -- "never matches" to "matches ] or x".
   if js:sub(j, j) == ']' then
-    out[#out + 1] = '\\]'
-    j = j + 1
+    if negated then
+      return '.', j + 1, nil
+    end
+    return nil, nil, 'empty character class `[]` matches nothing in JavaScript'
   end
+  -- Did the member just emitted expand from a shorthand class? A `-` on either
+  -- side of one cannot be a range endpoint in JS -- `[\w-z]` means "word char,
+  -- hyphen, or z" -- but the expansion leaves a bare character next to the `-`,
+  -- which Vim would happily read as a range. `[\s-z]` became "tab through z",
+  -- silently matching most of ASCII.
+  local prev_class = false
+  local function class_follows(at)
+    return js:sub(at, at) == '\\' and CLASS_IN_COLLECTION[js:sub(at + 1, at + 1)] ~= nil
+  end
+
   while j <= #js do
     local c = js:sub(j, j)
     if c == ']' then
       out[#out + 1] = ']'
       return table.concat(out), j + 1, nil
+    elseif c == '-' and (prev_class or class_follows(j + 1)) then
+      out[#out + 1] = '\\-'
+      prev_class = false
+      j = j + 1
     elseif c == '\\' then
       local nx = js:sub(j + 1, j + 1)
+      prev_class = CLASS_IN_COLLECTION[nx] ~= nil
       if nx == '' then
         return nil, nil, 'trailing backslash inside `[...]`'
       elseif CLASS_IN_COLLECTION[nx] then
@@ -87,6 +125,7 @@ local function translate_collection(js, i)
       j = j + 2
     else
       out[#out + 1] = c
+      prev_class = false
       j = j + 1
     end
   end
@@ -119,19 +158,11 @@ function M.js_to_vim(js)
         out[#out + 1] = '\\' .. nx
         i = i + 2
       elseif nx == 'b' then
-        -- Vim has no single word-boundary atom; it has separate start/end ones.
-        local after = js:sub(i + 2, i + 2)
-        local before = js:sub(i - 1, i - 1)
-        if after:match '[%w_]' or after == '\\' or after == '[' then
-          out[#out + 1] = '<'
-        elseif before:match '[%w_]' or before == ')' or before == ']' then
-          out[#out + 1] = '>'
-        else
-          return nil, 'unsupported: \\b in a position with no Vim equivalent'
-        end
+        out[#out + 1] = WORD_BOUNDARY
         i = i + 2
       elseif nx == 'B' then
-        return nil, 'unsupported: \\B (non-word-boundary)'
+        out[#out + 1] = NOT_WORD_BOUNDARY
+        i = i + 2
       elseif nx:match '%d' then
         return nil, string.format('unsupported: backreference \\%s', nx)
       elseif nx:match '[uxcpPk]' then
@@ -170,7 +201,9 @@ function M.js_to_vim(js)
     elseif c == '{' then
       local close = js:find('}', i + 1, true)
       local spec = close and js:sub(i + 1, close - 1) or nil
-      if not spec or not spec:match '^%d*,?%d*$' or spec == '' or spec == ',' then
+      -- JS requires the lower bound: `{,3}` is not a quantifier there but three
+      -- literal characters, whereas Vim reads it as `{0,3}`.
+      if not spec or not spec:match '^%d+,?%d*$' then
         -- Not a quantifier; JS treats a stray `{` as a literal.
         out[#out + 1] = '\\{'
         i = i + 1
@@ -204,8 +237,18 @@ function M.compile(js)
   if not vimpat then
     return nil, err
   end
-  -- \C keeps matching case-sensitive regardless of the user's 'ignorecase'.
-  local ok, re = pcall(vim.regex, '\\v\\C' .. vimpat)
+  -- `\%#=2` pins the NFA engine, `\C` keeps matching case-sensitive regardless
+  -- of the user's 'ignorecase', and `\v` is very magic.
+  --
+  -- The engine choice is not a preference. Left on 'auto', Vim tries the NFA
+  -- engine and falls back to the *backtracking* one for any pattern it finds too
+  -- complex -- and that one is exponential: `(\b[^.]{2,})+\(` against a
+  -- fifty-character line never returns, freezing Neovim on arrival at the step.
+  -- The NFA engine answers the same pattern in 15ms, and where it genuinely
+  -- cannot cope it gives up and reports no match, which surfaces as a broken
+  -- anchor -- the failure this module is built around. Measured at no cost to
+  -- ordinary patterns.
+  local ok, re = pcall(vim.regex, '\\%#=2\\v\\C' .. vimpat)
   if not ok then
     return nil, string.format('pattern is not translatable to a Vim regex (%s)', vimpat)
   end

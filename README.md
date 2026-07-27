@@ -159,9 +159,16 @@ Two rules worth knowing:
 
 Patterns are translated from JavaScript regex syntax to Vim's very-magic syntax.
 Character classes, groups, alternation, quantifiers (including lazy ones),
-anchors and `\b` all work. Lookahead, lookbehind, named groups, backreferences
-and `\B` have no faithful Vim equivalent, so they are **refused** rather than
-approximated — the step reports itself as broken.
+anchors and both boundary assertions (`\b`, `\B`) all work. Lookahead,
+lookbehind, named groups, backreferences and unicode escapes have no faithful
+Vim equivalent, so they are **refused** rather than approximated — the step
+reports itself as broken.
+
+Where the two flavours read the same text differently, JavaScript wins: `\b` is
+about `[0-9A-Za-z_]` rather than Vim's `'iskeyword'`, `[]` matches nothing and
+`[^]` matches anything, the `-` in `[\w-z]` is a literal, and `{,3}` is not a
+quantifier. `make fuzz` checks the whole translation against a real JavaScript
+engine; see [Development](#development).
 
 Unsupported CodeTour fields (`commands`, `shellCommands`, `view`, `nextTour`,
 `ref`) are ignored, not rejected: a tour written for VS Code still plays here.
