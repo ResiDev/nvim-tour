@@ -47,7 +47,7 @@ Requires Neovim 0.10+. No dependencies.
 
 | Command | What it does |
 | --- | --- |
-| `:Tour` | Pick a tour from `.tours/` and start at step 1 |
+| `:Tour` | Open the tour picker, newest first |
 | `:Tour {name}` | Start a named tour (tab-completes) |
 | `:TourNext` / `:TourPrev` | Move a step |
 | `:TourGoto {n}` | Jump to step `n` |
@@ -75,6 +75,44 @@ record macros reflexively, rebind or disable it (see Configuration).
 
 The keys are printed along the bottom border of the prose, so you do not have to
 remember them.
+
+### Picking a tour
+
+`:Tour` with no argument opens a list of every tour in `.tours/`, **newest
+first**, with the cursor already on the top row — so playing the tour that was
+just written for you is one keystroke.
+
+```
+╭ Tours ──────────────────────────────────────────────────────────────╮
+│ why-stats-are-raw  —  Where collection stats get computed  ·  20m …  │
+│ deck-resolution    —  How a deck resolves its cards  ·  2h ago  ·  9 │
+│ old-import-path    —  will not parse  ·  6d ago                      │
+╰──────────────────────  ⏎ play  x mark  v range  d delete  q close ───╯
+```
+
+| Key | |
+| --- | --- |
+| `Enter` | play the tour under the cursor |
+| `x` | mark this row, and move down — for tours that are not adjacent |
+| `v` | start a range here; `j`/`k` extend it — for tours that are |
+| `d` | delete what is marked, or the row under the cursor |
+| `q` / `Esc` | close |
+
+The list is sorted by recency because tours are written to answer a question you
+asked minutes ago. Recency alone would let a newly written broken file take the
+top row, so anything that will not parse sinks below everything playable — still
+listed, since the picker is where you would come looking for it, but never in the
+way. Nothing is resolved to build the list: showing staleness here would mean
+running all of `:TourCheck` on every invocation to answer a question you get
+three seconds later by walking the tour.
+
+Tours are meant to be read once and regenerated, so they pile up. **Nothing
+expires on its own** — auto-deleting files inside a directory you may be tracking
+in git is the kind of help that eventually eats the one tour you meant to keep.
+`d` is the way out, behind a single confirmation naming everything it covers.
+There is no undo, because a tour is regenerable by definition.
+
+`:Tour {name}` still skips the list entirely and tab-completes.
 
 ### Where the prose goes
 

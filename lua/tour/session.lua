@@ -51,7 +51,12 @@ function M.tour_dir()
 end
 
 --- Every `.tour` file below the tour directory.
----@return { name: string, path: string }[]
+---
+--- Sorted by name, which is what `:Tour` tab-completion wants. `mtime` rides
+--- along for the picker, which sorts by recency instead: tours are written to
+--- answer a question you asked minutes ago, so the newest is almost always the
+--- one you mean.
+---@return { name: string, path: string, mtime: integer }[]
 function M.discover()
   local dir = M.tour_dir()
   if not vim.uv.fs_stat(dir) then
@@ -62,12 +67,47 @@ function M.discover()
   end, { path = dir, type = 'file', limit = math.huge })
   local out = {}
   for _, path in ipairs(found) do
-    out[#out + 1] = { name = vim.fn.fnamemodify(path, ':t:r'), path = path }
+    local stat = vim.uv.fs_stat(path)
+    out[#out + 1] = {
+      name = vim.fn.fnamemodify(path, ':t:r'),
+      path = path,
+      mtime = stat and stat.mtime and stat.mtime.sec or 0,
+    }
   end
   table.sort(out, function(a, b)
     return a.name < b.name
   end)
   return out
+end
+
+--- Delete tour files from disk.
+---
+--- Tours are written to be read once and regenerated, so they pile up; this is
+--- how the picker clears them out. Nothing expires on its own -- auto-deleting
+--- files inside a directory you may be tracking in git is the kind of help that
+--- eats the one tour you meant to keep.
+---
+--- Refuses anything that is not a `.tour` file inside the tour directory, so a
+--- caller cannot turn this into a general-purpose unlink.
+---@param paths string[]
+---@return integer deleted, string[] errors
+function M.delete(paths)
+  local dir = M.tour_dir()
+  local deleted, errors = 0, {}
+  for _, path in ipairs(paths) do
+    local full = vim.fs.normalize(path)
+    if not full:match '%.tour$' or not vim.startswith(full, vim.fs.normalize(dir) .. '/') then
+      errors[#errors + 1] = string.format('%s is not a tour file in %s', path, dir)
+    else
+      local ok, err = vim.uv.fs_unlink(full)
+      if ok then
+        deleted = deleted + 1
+      else
+        errors[#errors + 1] = string.format('%s: %s', vim.fn.fnamemodify(path, ':t'), tostring(err))
+      end
+    end
+  end
+  return deleted, errors
 end
 
 --- Read and validate one `.tour` file.

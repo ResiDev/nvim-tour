@@ -95,51 +95,13 @@ end
 -- Public API
 ----------------------------------------------------------------------
 
---- Start a tour. With no name, prompts with `vim.ui.select`.
+--- Start a tour. With no name, opens the picker.
 ---@param name string|nil
 function M.start(name)
-  local session = require 'tour.session'
   if name and name ~= '' then
-    return session.start_by_name(name)
+    return require('tour.session').start_by_name(name)
   end
-
-  local entries = session.discover()
-  if #entries == 0 then
-    return vim.notify(
-      string.format('[tour] no .tour files found in %s', session.tour_dir()),
-      vim.log.levels.WARN
-    )
-  end
-
-  local items, broken = {}, {}
-  for _, entry in ipairs(entries) do
-    local tour, err = session.load(entry.path)
-    if tour then
-      items[#items + 1] = tour
-    else
-      broken[#broken + 1] = err
-    end
-  end
-  for _, err in ipairs(broken) do
-    vim.notify('[tour] ' .. err, vim.log.levels.ERROR)
-  end
-  if #items == 0 then
-    return
-  end
-  if #items == 1 then
-    return session.start(items[1])
-  end
-
-  vim.ui.select(items, {
-    prompt = 'Tour:',
-    format_item = function(tour)
-      return string.format('%s  (%d steps)', tour.title, #tour.steps)
-    end,
-  }, function(choice)
-    if choice then
-      session.start(choice)
-    end
-  end)
+  require('tour.picker').open()
 end
 
 function M.next()
