@@ -40,6 +40,33 @@ t.describe('parse: valid tours', function()
     falsy(tour.steps[2].line)
   end)
 
+  t.it('keeps a `text` anchor verbatim, whitespace and all', function()
+    local tour, err = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', text = '  const totals = decks.reduce(', description = 'd' } },
+    })
+    falsy(err)
+    eq(tour.steps[1].text, '  const totals = decks.reduce(')
+  end)
+
+  t.it('rejects a `text` anchor spanning more than one line', function()
+    local tour, err = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', text = 'first\nsecond', description = 'd' } },
+    })
+    falsy(tour)
+    contains(err, 'single line')
+  end)
+
+  t.it('rejects an empty `text` anchor', function()
+    local tour, err = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', text = '', description = 'd' } },
+    })
+    falsy(tour)
+    contains(err, 'non-empty')
+  end)
+
   t.it('ignores unknown top-level and step fields', function()
     local raw = vim.deepcopy(VALID)
     raw.isPrimary = true

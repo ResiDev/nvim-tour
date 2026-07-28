@@ -27,6 +27,12 @@ M.config = {
     open = 'gO',
   },
 
+  --- Lowest similarity a `text` anchor may resolve at. Above it the step plays
+  --- and the renderer colours how far the line has drifted; below it there is no
+  --- plausible candidate and the step is reported broken rather than dropping
+  --- the cursor on the least-bad line in the file.
+  match_floor = 0.6,
+
   ui = {
     --- Content width in columns. A value <= 1 is a fraction of `&columns`.
     width = 64,

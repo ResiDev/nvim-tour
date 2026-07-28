@@ -5,6 +5,8 @@
 --- quietly fall back to `line`, because landing on the wrong line with confident
 --- prose attached is worse than saying "I lost this one".
 
+local match = require 'tour.match'
+
 local M = {}
 
 ---@class tour.Location
@@ -12,7 +14,8 @@ local M = {}
 ---@field col integer        0-indexed byte column
 ---@field end_line integer   1-indexed, inclusive
 ---@field end_col integer    0-indexed byte column, exclusive
----@field via 'pattern'|'selection'|'line'|'default'
+---@field via 'text'|'pattern'|'symbol'|'selection'|'line'|'default'
+---@field confidence number|nil  `text` anchors only; 1 means exact
 
 -- Characters that keep their regex meaning verbatim in Vim's very-magic mode.
 local VIM_PASSTHROUGH = { [')'] = true, ['|'] = true, ['^'] = true, ['$'] = true, ['.'] = true }
@@ -138,7 +141,7 @@ end
 --- approximated, for the same reason we do not fall back to `line`.
 ---@param js string
 ---@return string|nil vim_pattern, string|nil err
-function M.js_to_vim(js)
+local function js_to_vim(js)
   if type(js) ~= 'string' or js == '' then
     return nil, 'pattern must be a non-empty string'
   end
@@ -232,8 +235,8 @@ end
 --- Compile a JS-flavoured pattern into a `vim.regex` object.
 ---@param js string
 ---@return vim.regex|nil, string|nil
-function M.compile(js)
-  local vimpat, err = M.js_to_vim(js)
+local function compile(js)
+  local vimpat, err = js_to_vim(js)
   if not vimpat then
     return nil, err
   end
@@ -262,7 +265,7 @@ end
 ---@param lines string[]
 ---@return tour.Location|nil, string|nil
 function M.find_pattern(js, lines)
-  local re, err = M.compile(js)
+  local re, err = compile(js)
   if not re then
     return nil, err
   end
@@ -273,6 +276,41 @@ function M.find_pattern(js, lines)
     end
   end
   return nil, string.format('pattern did not match anything in this file: /%s/', js)
+end
+
+--- The configured floor for `text` anchors. Read lazily: `resolve` is loaded by
+--- `check` and `health` in contexts where `setup()` may never have run.
+---@return number
+local function floor()
+  local ok, tour = pcall(require, 'tour')
+  return (ok and tour.config and tour.config.match_floor) or match.FLOOR
+end
+
+--- Locate a line by the text the tour author quoted from it.
+---
+--- Unlike every other anchor this one has a middle state. A regex either
+--- matches or it does not; quoted text can match a line that has since been
+--- *edited*, and the honest answer is "here, and I am 82% sure". The score rides
+--- along on the location so the renderer can colour it; below the floor there is
+--- no plausible candidate and this reports a failure like any other anchor.
+---@param text string
+---@param lines string[]
+---@param hint integer|nil  the step's `line`, used to break ties
+---@return tour.Location|nil, string|nil
+local function find_text(text, lines, hint)
+  local found, err = match.find(text, lines, { hint = hint, floor = floor() })
+  if not found then
+    return nil, err
+  end
+  local line = lines[found.line]
+  return {
+    line = found.line,
+    col = 0,
+    end_line = found.line,
+    end_col = #line,
+    via = 'text',
+    confidence = found.confidence,
+  }, nil
 end
 
 --- Locate a definition by name, using Treesitter's `locals` query.
@@ -287,7 +325,7 @@ end
 ---@param lines string[]
 ---@param lang string|nil Treesitter language
 ---@return tour.Location|nil, string|nil
-function M.find_symbol(name, lines, lang)
+local function find_symbol(name, lines, lang)
   if not lang or lang == '' then
     return nil, string.format('cannot resolve symbol `%s`: unknown language for this file', name)
   end
@@ -365,7 +403,12 @@ end
 
 --- Resolve a step against the lines of its file.
 ---
---- Order: `pattern`, `symbol`, `selection.start`, `line`, then the top of the file.
+--- Order: `text`, `pattern`, `symbol`, `selection.start`, `line`, then the top
+--- of the file. `text` leads because it is the anchor an author can always get
+--- right, and the only one that survives the line being edited.
+---
+--- `line` is not a fallback for any of the first three -- a failed anchor is
+--- reported, never quietly downgraded. Alongside `text` it is a tie-break hint.
 ---@param step tour.Step
 ---@param lines string[]
 ---@param lang string|nil filetype, needed only for `symbol` anchors
@@ -376,6 +419,9 @@ function M.step(step, lines, lang)
   end
   local last = #lines
   if last == 0 then
+    if step.text then
+      return nil, string.format('no line matching this text in the file: %q', step.text)
+    end
     if step.pattern then
       return nil, string.format('pattern did not match anything in this file: /%s/', step.pattern)
     end
@@ -385,12 +431,16 @@ function M.step(step, lines, lang)
     return { line = 1, col = 0, end_line = 1, end_col = 0, via = 'default' }, nil
   end
 
+  if step.text then
+    return find_text(step.text, lines, step.line)
+  end
+
   if step.pattern then
     return M.find_pattern(step.pattern, lines)
   end
 
   if step.symbol then
-    return M.find_symbol(step.symbol, lines, lang)
+    return find_symbol(step.symbol, lines, lang)
   end
 
   if step.selection then
@@ -444,6 +494,14 @@ function M.read_lines(path)
   return vim.split((data:gsub('\r\n', '\n')), '\n', { plain = true }), nil
 end
 
+--- Filetype for a path, without opening it.
+---@param path string
+---@return string|nil
+local function filetype(path)
+  local ok, ft = pcall(vim.filetype.match, { filename = path })
+  return ok and ft or nil
+end
+
 --- Resolve a step against a file on disk, rooted at `root`.
 ---@param step tour.Step
 ---@param root string
@@ -454,15 +512,21 @@ function M.locate(step, root)
   if not lines then
     return nil, string.format('%s: %s', step.file, err)
   end
-  return M.step(step, lines, M.filetype(path))
+  return M.step(step, lines, filetype(path))
 end
 
---- Filetype for a path, without opening it.
----@param path string
----@return string|nil
-function M.filetype(path)
-  local ok, ft = pcall(vim.filetype.match, { filename = path })
-  return ok and ft or nil
-end
+--- Not the interface. The regex translator and the symbol walker are the two
+--- pieces with enough behaviour of their own to deserve unit tests, and testing
+--- them only through `locate` would trade the coverage that catches dialect bugs
+--- for the appearance of a smaller surface. Callers outside this repo have
+--- `locate`, `step` and `find_pattern`; nothing here is stable.
+M._internal = {
+  js_to_vim = js_to_vim,
+  compile = compile,
+  find_symbol = find_symbol,
+  find_text = find_text,
+  filetype = filetype,
+  floor = floor,
+}
 
 return M

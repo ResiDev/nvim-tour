@@ -25,39 +25,39 @@ local LUA = {
 
 t.describe('symbol anchors', function()
   t.it('finds a dotted definition by its full name', function()
-    local loc, err = resolve.find_symbol('M.start', LUA, 'lua')
+    local loc, err = resolve._internal.find_symbol('M.start', LUA, 'lua')
     falsy(err)
     eq(loc.line, 7)
     eq(loc.via, 'symbol')
   end)
 
   t.it('finds a dotted definition by its last component', function()
-    eq(resolve.find_symbol('start', LUA, 'lua').line, 7)
+    eq(resolve._internal.find_symbol('start', LUA, 'lua').line, 7)
   end)
 
   t.it('finds a plain local function', function()
-    eq(resolve.find_symbol('helper', LUA, 'lua').line, 3)
+    eq(resolve._internal.find_symbol('helper', LUA, 'lua').line, 3)
   end)
 
   t.it('anchors to the definition, not to a mention of it', function()
     -- Line 14 names both symbols; a regex would be at risk of landing there.
-    truthy(resolve.find_symbol('M.stop', LUA, 'lua').line == 11)
+    truthy(resolve._internal.find_symbol('M.stop', LUA, 'lua').line == 11)
   end)
 
   t.it('reports a symbol that is not defined', function()
-    local loc, err = resolve.find_symbol('nowhere', LUA, 'lua')
+    local loc, err = resolve._internal.find_symbol('nowhere', LUA, 'lua')
     falsy(loc)
     contains(err, 'no definition named')
   end)
 
   t.it('reports an unknown language rather than guessing', function()
-    local loc, err = resolve.find_symbol('M.start', LUA, nil)
+    local loc, err = resolve._internal.find_symbol('M.start', LUA, nil)
     falsy(loc)
     contains(err, 'unknown language')
   end)
 
   t.it('reports a language with no parser', function()
-    local loc, err = resolve.find_symbol('M.start', LUA, 'definitely-not-a-language')
+    local loc, err = resolve._internal.find_symbol('M.start', LUA, 'definitely-not-a-language')
     falsy(loc)
     contains(err, 'no Treesitter parser')
   end)

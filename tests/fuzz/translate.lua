@@ -26,11 +26,11 @@ local out = assert(io.open(outfile, 'w'))
 for offset = 1, math.min(count, #corpus.patterns - start) do
   local pattern = corpus.patterns[start + offset]
   local row
-  local vim_pattern, translate_err = resolve.js_to_vim(pattern)
+  local vim_pattern, translate_err = resolve._internal.js_to_vim(pattern)
   if not vim_pattern then
     row = { pattern, 'refused', translate_err }
   else
-    local re, compile_err = resolve.compile(pattern)
+    local re, compile_err = resolve._internal.compile(pattern)
     if not re then
       row = { pattern, 'uncompilable', compile_err, vim_pattern }
     else

@@ -146,13 +146,14 @@ Per step:
 | `file` | repo-relative path. **Required.** |
 | `description` | markdown, rendered in the float. **Required.** |
 | `title` | short label, shown in the float's border and the step list |
+| `text` | the anchored line, quoted verbatim — a tour.nvim extension |
 | `line` | 1-indexed line number |
 | `pattern` | JS-flavoured regex matched against the file's content |
 | `symbol` | a definition's name, resolved with Treesitter — a tour.nvim extension |
 | `selection` | `{"start": {"line", "character"}, "end": {…}}`, both 1-based |
 
-**Anchor resolution order: `pattern`, `symbol`, `selection.start`, `line`, then
-the top of the file.**
+**Anchor resolution order: `text`, `pattern`, `symbol`, `selection.start`,
+`line`, then the top of the file.**
 
 Two rules worth knowing:
 
@@ -181,6 +182,40 @@ Unsupported CodeTour fields (`commands`, `shellCommands`, `view`, `nextTour`,
 `ref`) are ignored, not rejected: a tour written for VS Code still plays here.
 Steps anchored by `directory` or `uri` instead of `file` are reported as
 unsupported.
+
+### `text` — quoting the line instead of describing it
+
+```json
+{ "file": "src/Card.tsx", "text": "  const totals = decks.reduce((acc, d) => {", "line": 88 }
+```
+
+Every other anchor asks the author to *describe* the line: escape it as a regex,
+name the definition it sits in, count to it. `text` asks them to **copy it**.
+There is nothing to get wrong, which matters most when the author is an agent —
+hand-escaping `decks\\.reduce` has several failure modes and quoting has none.
+
+It is also the only anchor that survives the line being edited. Resolution is a
+ladder, and it stops at the first rung that answers:
+
+1. a line equal to the quoted text
+2. a line equal to it ignoring whitespace — reindentation and reformatting do
+   not count as drift
+3. the closest line by edit distance, above `match_floor`
+
+The first two are certain and play silently. The third resolves *and tells you
+how sure it is*, because a line that gained an argument since the tour was
+written is still the right line, and a line rewritten from scratch is not.
+
+Below `match_floor` (0.6 by default) there is no plausible candidate and the step
+is reported broken, exactly as a dead `pattern` is. This is a floor under "did we
+find it at all", not a confidence cutoff — without one, a deleted line resolves
+to whatever the least-bad line in the file happens to be.
+
+**`line` alongside `text` is a tie-break, not a fallback.** When the quoted text
+occurs several times, the occurrence nearest `line` wins; when the text is gone
+entirely, the step breaks rather than falling back to `line`. Giving both is
+recommended: it costs the author nothing, resolves ambiguity here, and is what
+VS Code will use, since `text` is a tour.nvim extension.
 
 ### `symbol` — anchoring to meaning instead of text
 
@@ -268,7 +303,8 @@ Format — JSON, CodeTour schema:
   "steps": [
     {
       "file": "path/relative/to/repo/root.ts",
-      "pattern": "a JS regex matching a distinctive line",
+      "text": "the anchored line, copied exactly as it appears",
+      "line": 42,
       "title": "Three or four words",
       "description": "Markdown. What this changes about what I now know."
     }
@@ -285,16 +321,19 @@ Rules:
   on screen says. I can read the function. Tell me why it matters here, what it
   implies about the step before, or what to watch for in the step after. If a
   description would survive being pasted under a different step, rewrite it.
-- **Anchor by `symbol` whenever the step is about a definition.** `"symbol":
-  "M.start"` finds the definition of `M.start` — no regex escaping, and it
-  survives edits to the signature. This beats `pattern` for functions, classes,
-  methods and types.
-- **Otherwise use `pattern`, and only fall back to `line` as a last resort.**
-  Line numbers rot on the next edit. Anchor to something distinctive on the line
-  and escape regex metacharacters (`decks\\.reduce`, not `decks.reduce`).
-- **Patterns match a single line, and the first match wins.** Make one specific
-  enough to be unique in its file. Stick to plain regex: no lookahead,
-  lookbehind, named groups or backreferences.
+- **Anchor with `text`: copy the line, do not describe it.** Give the line
+  exactly as it appears in the file, leading whitespace and all, plus its `line`
+  number. Copying cannot go wrong; escaping a regex can. It also survives the
+  line being edited later, where a regex would simply stop matching.
+- **One line per `text`.** If the step is about a block, quote its most
+  distinctive single line — usually the head.
+- **`line` disambiguates, it does not rescue.** When the same text appears more
+  than once the nearest occurrence to `line` wins. If the text is gone the step
+  breaks; it never silently lands on `line` instead.
+- **`symbol` is the alternative when a step is about a definition** that you
+  expect to move wholesale: `"symbol": "M.start"` finds it wherever it went.
+  `pattern` (a JS regex) still works and is what VS Code understands, but prefer
+  `text` — escaping is the thing most likely to go wrong.
 - **Link related places** with `[label](path/to/file.ts)`,
   `[label](path/to/file.ts:42)` or `[label](#4)` to point at another step. The
   label is what shows; the target is followable.
@@ -320,6 +359,7 @@ Defaults, all optional:
 ```lua
 require('tour').setup {
   tour_dir = '.tours',
+  match_floor = 0.6,     -- lowest similarity a `text` anchor may resolve at
   mappings = {
     next = ']t',
     prev = '[t',

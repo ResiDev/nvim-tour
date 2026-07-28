@@ -40,7 +40,7 @@ t.describe('resolve: js_to_vim', function()
   }
   for _, case in ipairs(cases) do
     t.it(string.format('translates /%s/', case[1]), function()
-      local got, err = resolve.js_to_vim(case[1])
+      local got, err = resolve._internal.js_to_vim(case[1])
       falsy(err)
       eq(got, case[2])
     end)
@@ -57,7 +57,7 @@ t.describe('resolve: js_to_vim', function()
   }
   for _, case in ipairs(unsupported) do
     t.it(string.format('refuses /%s/ rather than mistranslating it', case[1]), function()
-      local got, err = resolve.js_to_vim(case[1])
+      local got, err = resolve._internal.js_to_vim(case[1])
       falsy(got)
       contains(err, case[2])
     end)
@@ -65,7 +65,7 @@ t.describe('resolve: js_to_vim', function()
 
   t.it('produces patterns Vim actually accepts', function()
     for _, case in ipairs(cases) do
-      local re, err = resolve.compile(case[1])
+      local re, err = resolve._internal.compile(case[1])
       falsy(err, case[1])
       truthy(re, case[1])
     end
@@ -147,7 +147,7 @@ t.describe('resolve: JavaScript flavour fidelity', function()
   end
 
   t.it('refuses `[]`, which can never match anything', function()
-    local got, err = resolve.js_to_vim '[]x]'
+    local got, err = resolve._internal.js_to_vim '[]x]'
     falsy(got)
     contains(err, 'empty character class')
   end)
@@ -161,7 +161,7 @@ t.describe('resolve: JavaScript flavour fidelity', function()
     --
     -- If this regresses, it hangs rather than fails. That is the nature of the
     -- bug being guarded against.
-    local re = assert(resolve.compile [[(\b[^.]{2,})+\b\([-a]{2}?]])
+    local re = assert(resolve._internal.compile [[(\b[^.]{2,})+\b\([-a]{2}?]])
     local started = vim.uv.hrtime()
     re:match_str '  private readonly cache = new Map<string, number>();'
     local ms = (vim.uv.hrtime() - started) / 1e6
@@ -173,10 +173,63 @@ t.describe('resolve: JavaScript flavour fidelity', function()
     -- `[0-9A-Za-z_-\]]`. Reported as broken rather than mistranslated, which
     -- held the invariant, but it is a legal JS pattern.
     for _, pat in ipairs { [==[[\w-\]]]==], [==[[\s-]]==], [==[[\d-\w]]==], [[\b\b\b]], [[\B\b]] } do
-      local re, err = resolve.compile(pat)
+      local re, err = resolve._internal.compile(pat)
       falsy(err, pat)
       truthy(re, pat)
     end
+  end)
+end)
+
+t.describe('resolve: text anchoring', function()
+  t.it('finds the quoted line and spans it', function()
+    local loc, err = resolve.step({ file = 'a', text = '  return totals' }, LINES)
+    falsy(err)
+    eq(loc.line, 7)
+    eq(loc.col, 0)
+    eq(loc.end_col, #LINES[7])
+    eq(loc.via, 'text')
+    eq(loc.confidence, 1)
+  end)
+
+  t.it('carries a confidence below 1 when the line has been edited', function()
+    local edited = vim.deepcopy(LINES)
+    edited[7] = '  return grandTotals'
+    local loc = resolve.step({ file = 'a', text = '  return totals' }, edited)
+    eq(loc.line, 7)
+    truthy(loc.confidence < 1)
+    truthy(loc.confidence >= 0.6)
+  end)
+
+  t.it('uses `line` to break a tie without treating it as a fallback', function()
+    -- Line 4 and the decoy on line 10 both quote the same text.
+    local text = '  const totals = decks.reduce(function(acc, d)'
+    local dupes = vim.deepcopy(LINES)
+    dupes[10] = text
+    eq(resolve.step({ file = 'a', text = text }, dupes).line, 4)
+    eq(resolve.step({ file = 'a', text = text, line = 9 }, dupes).line, 10)
+  end)
+
+  t.it('does NOT fall back to `line` when the text is gone', function()
+    local loc, err = resolve.step({ file = 'a', text = 'nothing remotely like this at all', line = 3 }, LINES)
+    falsy(loc)
+    contains(err, 'no line matching this text')
+  end)
+
+  t.it('wins over pattern, symbol and selection', function()
+    local loc = resolve.step({
+      file = 'a',
+      text = '  return totals',
+      pattern = 'local M',
+      selection = { start = { line = 1, character = 1 }, end_ = { line = 1, character = 4 } },
+    }, LINES)
+    eq(loc.line, 7)
+    eq(loc.via, 'text')
+  end)
+
+  t.it('reports an empty file rather than defaulting to the top', function()
+    local loc, err = resolve.step({ file = 'a', text = 'anything' }, {})
+    falsy(loc)
+    contains(err, 'no line matching this text')
   end)
 end)
 

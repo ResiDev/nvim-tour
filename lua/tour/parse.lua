@@ -15,6 +15,7 @@
 ---@class tour.Step
 ---@field file string           repo-relative
 ---@field line integer|nil      1-indexed
+---@field text string|nil       the anchored line, quoted verbatim
 ---@field pattern string|nil    JS-flavoured regex
 ---@field symbol string|nil     definition name, resolved with Treesitter
 ---@field title string|nil
@@ -128,6 +129,19 @@ local function validate_step(raw, index)
     return step_fail('`pattern` must be a non-empty string')
   end
 
+  -- A tour.nvim extension, and the anchor to reach for first: the author quotes
+  -- the line rather than describing it, so there is no regex to escape and a
+  -- line that has since been edited still resolves, with a confidence score.
+  -- One line only -- a step wanting a range should quote its most distinctive
+  -- line and let `selection` widen it.
+  local text = nilify(raw.text)
+  if text ~= nil and (type(text) ~= 'string' or text == '') then
+    return step_fail('`text` must be a non-empty string')
+  end
+  if type(text) == 'string' and text:find '\n' then
+    return step_fail('`text` must be a single line, without a newline')
+  end
+
   -- A tour.nvim extension. VS Code ignores unknown fields, so a tour using it
   -- still plays there -- it just falls back to whatever other anchor is given.
   local symbol = nilify(raw.symbol)
@@ -155,6 +169,7 @@ local function validate_step(raw, index)
   return {
     file = file,
     line = line,
+    text = text,
     pattern = pattern,
     symbol = symbol,
     title = title,
