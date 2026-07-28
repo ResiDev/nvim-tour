@@ -87,6 +87,10 @@ function M.palette()
   local muted = first_fg { 'Comment', 'NonText' } or M.blend(fg, bg or (dark and 0x000000 or 0xffffff), 0.45)
   local code = first_fg { '@markup.raw', 'String', '@string' } or accent
   local error_fg = first_fg { 'DiagnosticError', 'ErrorMsg' } or (dark and 0xdb4b4b or 0xb02a2a)
+  -- The two ends of the drift ramp. Every colorscheme defines the diagnostic
+  -- groups, and they already carry "worse" and "fine" in the reader's head.
+  local warn_fg = first_fg { 'DiagnosticWarn', 'WarningMsg' } or (dark and 0xe0af68 or 0xb8860b)
+  local ok_fg = first_fg { 'DiagnosticOk', 'DiagnosticHint', 'String' } or (dark and 0x9ece6a or 0x3a7a33)
 
   return {
     bg = bg,
@@ -95,6 +99,8 @@ function M.palette()
     muted = muted,
     code = code,
     error = error_fg,
+    warn = warn_fg,
+    ok = ok_fg,
     dark = dark,
   }
 end
@@ -146,6 +152,21 @@ function M.groups(p, style)
 
   groups.TourBroken = { fg = p.error, italic = true }
   groups.TourBrokenBg = p.bg and { bg = M.blend(p.error, p.bg, 0.14) } or { fg = p.error }
+
+  -- How far a `text` anchor drifted, worst to best. A ramp rather than four
+  -- unrelated colours: `DiagnosticInfo` would be the obvious fourth diagnostic
+  -- group, but it is blue in most schemes and would break the red-to-green
+  -- reading. The middle two are mixed instead, so the scale stays monotonic in
+  -- whatever palette is loaded.
+  --
+  -- Defaulted here rather than assumed, because `groups` takes any palette --
+  -- one built by hand for a test need not carry every key.
+  local warn = p.warn or M.blend(0xe0af68, p.error, 0.5)
+  local ok = p.ok or (p.dark and 0x9ece6a or 0x3a7a33)
+  groups.TourDrift1 = on_card { fg = p.error }
+  groups.TourDrift2 = on_card { fg = M.blend(warn, p.error, 0.5) }
+  groups.TourDrift3 = on_card { fg = warn }
+  groups.TourDrift4 = on_card { fg = ok }
 
   return groups
 end

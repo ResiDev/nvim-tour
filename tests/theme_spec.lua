@@ -155,3 +155,106 @@ t.describe('inline: fenced code', function()
     eq(text_of(inline.body_lines('```lua\nlocal x = 1', 40)), { 'local x = 1' })
   end)
 end)
+
+t.describe('render: drift banding', function()
+  local render = require 'tour.render'
+
+  t.it('says nothing about an exact match', function()
+    -- Silence is the signal: a badge on every step stops being read.
+    falsy(render.drift { line = 1, confidence = 1 })
+  end)
+
+  t.it('says nothing when the anchor was not `text`', function()
+    falsy(render.drift { line = 1, via = 'pattern' })
+    falsy(render.drift(nil))
+  end)
+
+  t.it('bands the scale from the floor upwards', function()
+    eq(render.drift({ confidence = 0.95 }).hl, 'TourDrift4')
+    eq(render.drift({ confidence = 0.9 }).hl, 'TourDrift4')
+    eq(render.drift({ confidence = 0.85 }).hl, 'TourDrift3')
+    eq(render.drift({ confidence = 0.8 }).hl, 'TourDrift3')
+    eq(render.drift({ confidence = 0.75 }).hl, 'TourDrift2')
+    eq(render.drift({ confidence = 0.7 }).hl, 'TourDrift2')
+    eq(render.drift({ confidence = 0.65 }).hl, 'TourDrift1')
+  end)
+
+  t.it('reports the score as a percentage', function()
+    eq(render.drift({ confidence = 0.824 }).label, 'drifted 82%')
+  end)
+
+  t.it('gives the evidence only when there is drift to explain', function()
+    falsy(render.drift_note(nil, 'a', 'b'))
+    falsy(render.drift_note({ label = 'drifted 80%', hl = 'x' }, nil, 'b'))
+    local note = render.drift_note({ label = 'drifted 80%', hl = 'x' }, 'expected line', 'found line')
+    truthy(note:find('expected line', 1, true))
+    truthy(note:find('found line', 1, true))
+  end)
+end)
+
+t.describe('theme: the drift ramp', function()
+  t.it('derives four distinct colours from the colorscheme', function()
+    local groups = theme.groups(theme.palette(), 'card')
+    local seen = {}
+    for i = 1, 4 do
+      local def = groups['TourDrift' .. i]
+      truthy(def and def.fg)
+      falsy(seen[def.fg])
+      seen[def.fg] = true
+    end
+  end)
+
+  t.it('runs the ramp from the error colour to the ok colour', function()
+    local p = theme.palette()
+    local groups = theme.groups(p, 'card')
+    eq(groups.TourDrift1.fg, p.error)
+    eq(groups.TourDrift3.fg, p.warn)
+    eq(groups.TourDrift4.fg, p.ok)
+  end)
+end)
+
+t.describe('inline: the drift badge', function()
+  local function text_of(lines, row)
+    local out = {}
+    for _, chunk in ipairs(lines[row]) do
+      out[#out + 1] = chunk[1]
+    end
+    return table.concat(out)
+  end
+
+  local BASE = { title = 'Step 1/3 — The wire', body = 'prose', width = 40, indent = '', border = 'rounded' }
+
+  t.it('leaves the border alone when there is no drift', function()
+    local lines = inline.build(BASE)
+    falsy(text_of(lines, 1):find 'drifted')
+  end)
+
+  t.it('puts the badge on the top border in its own highlight', function()
+    local opts = vim.tbl_extend('force', BASE, { drift = { label = 'drifted 82%', hl = 'TourDrift3' } })
+    local lines = inline.build(opts)
+    truthy(text_of(lines, 1):find('drifted 82%', 1, true))
+    local badged = false
+    for _, chunk in ipairs(lines[1]) do
+      if chunk[2] == 'TourDrift3' then
+        badged = true
+      end
+    end
+    truthy(badged)
+  end)
+
+  t.it('keeps the badged border the same width as an unbadged one', function()
+    local plain = inline.build(BASE)
+    local drifted = inline.build(vim.tbl_extend('force', BASE, {
+      drift = { label = 'drifted 82%', hl = 'TourDrift3' },
+    }))
+    eq(vim.fn.strdisplaywidth(text_of(drifted, 1)), vim.fn.strdisplaywidth(text_of(plain, 1)))
+  end)
+
+  t.it('badges the rail style too, which has no top border', function()
+    local opts = vim.tbl_extend('force', BASE, {
+      style = 'rail',
+      drift = { label = 'drifted 68%', hl = 'TourDrift1' },
+    })
+    truthy(text_of(inline.build(opts), 1):find('drifted 68%', 1, true))
+  end)
+end)

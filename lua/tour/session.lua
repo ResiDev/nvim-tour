@@ -280,6 +280,7 @@ function M.goto_step(index)
     loc = { line = cursor[1], col = 0, end_line = cursor[1], end_col = 0, via = 'default' }
   end
 
+  state.loc = loc
   render.decorate(bufnr, loc, render.summary(step, index, broken), broken ~= nil)
 
   if cfg().ui.winbar then
@@ -413,9 +414,18 @@ function M.open_prose()
   if not step then
     return
   end
+
+  -- Where the badge on the border only says "this moved", here there is room to
+  -- show what it moved from and to.
+  local found
+  if state.loc and state.bufnr and vim.api.nvim_buf_is_valid(state.bufnr) then
+    found = (vim.api.nvim_buf_get_lines(state.bufnr, state.loc.line - 1, state.loc.line, false))[1]
+  end
+  local note = render.drift_note(render.drift(state.loc), step.text, found)
+
   render.open_prose_window {
     title = string.format('Step %d/%d%s', state.index, #state.tour.steps, step.title and (' — ' .. step.title) or ''),
-    body = step.description,
+    body = (note or '') .. step.description,
     root = state.root,
     on_follow = M.open_target,
   }

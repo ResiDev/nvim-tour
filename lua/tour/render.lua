@@ -119,6 +119,59 @@ function M.wrap(text, width)
   return out
 end
 
+--- How far the anchor drifted, as something to draw -- or nothing at all.
+---
+--- Silence is the signal. An exact match, or one differing only in whitespace,
+--- reports 1 and gets no marker: a badge on every step is noise you stop reading
+--- within one tour, and then it cannot warn you when it matters. Only a step
+--- that actually fell through to fuzzy matching says anything.
+---
+--- The scale starts at the floor, since nothing below it ever resolves.
+---@param loc tour.Location|nil
+---@return { label: string, hl: string }|nil
+function M.drift(loc)
+  local confidence = loc and loc.confidence
+  if not confidence or confidence >= 1 then
+    return nil
+  end
+  local band = (confidence >= 0.9 and 4) or (confidence >= 0.8 and 3) or (confidence >= 0.7 and 2) or 1
+  return {
+    label = string.format('drifted %d%%', math.floor(confidence * 100 + 0.5)),
+    hl = 'TourDrift' .. band,
+  }
+end
+
+--- The evidence behind a drift badge, as markdown.
+---
+--- The badge on the border is a glance: something moved, roughly this much. It
+--- deliberately does not say *what*, because the border is on screen for the
+--- whole step and there is no room to argue. This is the detail, one keystroke
+--- away in the prose window -- the line the tour was written against, and the
+--- line that is there now, so you can judge the relocation yourself.
+---@param drift { label: string, hl: string }|nil
+---@param expected string|nil  the text the step quoted
+---@param found string|nil     the line it resolved to
+---@return string|nil
+function M.drift_note(drift, expected, found)
+  if not drift or not expected or not found then
+    return nil
+  end
+  return table.concat({
+    string.format('**This line has changed since the tour was written** (%s).', drift.label),
+    '',
+    'Written against:',
+    '',
+    '    ' .. expected,
+    '',
+    'Found here now:',
+    '',
+    '    ' .. found,
+    '',
+    '---',
+    '',
+  }, '\n')
+end
+
 --- The single line that stays behind as virtual text once the float is closed.
 ---@param step tour.Step
 ---@param index integer
@@ -406,7 +459,10 @@ function M.open_float(opts)
 
   geo.style = 'minimal'
   geo.border = cfg.border
-  geo.title = opts.title
+  -- A plain string takes `FloatTitle` wholesale; chunks are the only way to give
+  -- the drift badge its own colour without recolouring the title with it.
+  local drift = M.drift(opts.loc)
+  geo.title = drift and { { opts.title, 'TourTitle' }, { drift.label .. ' ', drift.hl } } or opts.title
   geo.title_pos = 'left'
   geo.footer = M.footer()
   geo.footer_pos = geo.footer and 'right' or nil
@@ -721,6 +777,7 @@ local function open_inline(opts)
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
     style = cfg.style,
     highlight_code = cfg.highlight_code,
+    drift = M.drift(opts.loc),
   }
 
   -- Above the anchor's first line, or below its last: either way the block hangs

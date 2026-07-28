@@ -206,6 +206,17 @@ The first two are certain and play silently. The third resolves *and tells you
 how sure it is*, because a line that gained an argument since the tour was
 written is still the right line, and a line rewritten from scratch is not.
 
+A drifted step wears its score on the border, coloured red through green:
+
+```
+╭─ Step 1/3 — The signature drifted 81% ─────────╮
+```
+
+Nothing is shown when the match was certain. A badge on every step is noise you
+stop reading, and then it cannot warn you when it matters. `gO` opens the prose
+window with the evidence at the top — the line the tour was written against, and
+the line that is there now — so you can judge the relocation yourself.
+
 Below `match_floor` (0.6 by default) there is no plausible candidate and the step
 is reported broken, exactly as a dead `pattern` is. This is a floor under "did we
 find it at all", not a confidence cutoff — without one, a deleted line resolves
@@ -400,7 +411,12 @@ Two styles matter most:
 Every group is still `default`-linked, so defining any of them yourself wins:
 `TourFloat`, `TourFloatBorder`, `TourRail`, `TourTitle`, `TourFooter`,
 `TourBold`, `TourItalic`, `TourCode`, `TourLink`, `TourHighlight`,
-`TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`.
+`TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`,
+`TourDrift1`–`TourDrift4`.
+
+`TourDrift1`–`4` are the drift ramp, worst to best. They are mixed from your
+colorscheme's `DiagnosticError`, `DiagnosticWarn` and `DiagnosticOk` so the scale
+runs red → orange → yellow → green in whatever palette you use.
 
 ### Markdown in a description
 

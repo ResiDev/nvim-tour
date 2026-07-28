@@ -369,6 +369,7 @@ end
 ---@field width integer   content width, excluding borders and padding
 ---@field indent string   leading whitespace, to sit under the anchored code
 ---@field border string
+---@field drift { label: string, hl: string }|nil  shown beside the title
 
 --- Build the `virt_lines` block for a step.
 ---@param opts tour.InlineOpts
@@ -390,18 +391,25 @@ function M.build(opts)
   -- The left edge carries the accent; the rest of the frame stays quiet.
   local left = bordered and { { indent .. vt .. ' ', 'TourRail' } } or { { indent, 'TourFloat' } }
 
-  -- Top border, carrying the title.
+  -- Top border, carrying the title and, when the anchor drifted, how far.
+  local drift = opts.drift
   if style == 'rail' then
-    lines[#lines + 1] = pad({
+    local head = pad({
       { indent .. vt .. ' ', 'TourRail' },
       { vim.trim(opts.title), 'TourTitle' },
     }, width_of(indent) + 2 + width)
+    if drift then
+      table.insert(head, #head, { ' ' .. drift.label, drift.hl })
+    end
+    lines[#lines + 1] = head
   else
     local title = ' ' .. vim.trim(opts.title) .. ' '
-    local fill = math.max(0, width + 2 - width_of(title) - 1)
+    local badge = drift and (drift.label .. ' ') or ''
+    local fill = math.max(0, width + 2 - width_of(title) - width_of(badge) - 1)
     lines[#lines + 1] = {
       { indent .. tl .. hz, 'TourFloatBorder' },
       { title, 'TourTitle' },
+      { badge, drift and drift.hl or 'TourFloatBorder' },
       { string.rep(hz, fill) .. tr, 'TourFloatBorder' },
     }
   end
