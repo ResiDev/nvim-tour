@@ -25,6 +25,11 @@ M.config = {
     --- `gf` out of it. Inline prose is virtual text, so nothing can put a
     --- cursor in it -- this is the way in.
     open = 'gO',
+    --- Go back to the step you are on, after editing or wandering off. `g.`
+    --- because it is one of the few two-key `g` sequences Vim leaves entirely
+    --- alone -- `gt`, `go`, `g]` and `gh` all already mean something, and `]T`
+    --- is `:tlast`.
+    here = 'g.',
   },
 
   --- Lowest similarity a `text` anchor may resolve at. Above it the step plays
@@ -102,6 +107,11 @@ function M.start(name)
     return require('tour.session').start_by_name(name)
   end
   require('tour.picker').open()
+end
+
+--- Go back to the step you are on.
+function M.here()
+  require('tour.session').here()
 end
 
 function M.next()

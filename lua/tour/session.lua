@@ -140,6 +140,7 @@ local function apply_mappings()
     dismiss = render.dismiss,
     follow = M.follow,
     open = M.open_prose,
+    here = M.here,
   }
   for action, lhs in pairs(maps) do
     if lhs and lhs ~= '' and actions[action] then
@@ -507,6 +508,23 @@ function M.to_quickfix()
   end
   vim.fn.setqflist({}, ' ', { title = 'tour: ' .. state.tour.title, items = items })
   return #items
+end
+
+--- Go back to the step you are on.
+---
+--- A tour does not hold you in place -- you can edit, follow a link, wander into
+--- another file, and nothing interrupts you. That is the point, and it is also
+--- why there has to be a way back: once you have moved, the step's prose is off
+--- screen or dismissed and nothing says where you were.
+---
+--- Replaying the current step rather than restoring a saved cursor position, so
+--- this also re-resolves the anchor. If you fixed the code the step described,
+--- you land on where that line is *now*.
+function M.here()
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  M.goto_step(state.index)
 end
 
 function M.next()

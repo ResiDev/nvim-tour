@@ -30,11 +30,13 @@ Requires Neovim 0.10+. No dependencies.
       'TourNext',
       'TourPrev',
       'TourGoto',
+      'TourHere',
       'TourList',
       'TourStop',
       'TourCheck',
       'TourFollow',
       'TourQuickfix',
+      'TourOpen',
     },
 }
 ```
@@ -51,6 +53,7 @@ Requires Neovim 0.10+. No dependencies.
 | `:Tour {name}` | Start a named tour (tab-completes) |
 | `:TourNext` / `:TourPrev` | Move a step |
 | `:TourGoto {n}` | Jump to step `n` |
+| `:TourHere` | Go back to the step you are on |
 | `:TourList` | Pick any step of the active tour and jump to it |
 | `:TourStop` | End the tour and clean up |
 | `:TourCheck [name]` | Resolve every anchor of every tour without playing them |
@@ -67,14 +70,32 @@ While a tour is active:
 | `q` | dismiss the prose, without ending the tour |
 | `Enter` | follow a link in the current step |
 | `gO` | open the prose in a window you can enter |
+| `g.` | go back to the step you are on |
 
-These three are set on start and **restored** on `:TourStop` — including
-Neovim's built-in `]t` / `[t` tag mappings, which are saved and put back rather
-than deleted. `q` shadows macro recording for the duration of a tour; if you
-record macros reflexively, rebind or disable it (see Configuration).
+These are set on start and **restored** on `:TourStop` — including Neovim's
+built-in `]t` / `[t` tag mappings, which are saved and put back rather than
+deleted. `q` shadows macro recording for the duration of a tour; if you record
+macros reflexively, rebind or disable it (see Configuration).
 
 The keys are printed along the bottom border of the prose, so you do not have to
-remember them.
+remember them. In a narrow window the hint drops its least essential entries
+rather than overflowing the border — moving a step and closing the prose are the
+last to go.
+
+### Getting back to the step
+
+A tour never holds you in place: you can edit, follow a link, wander into
+another file, and nothing interrupts you. `g.` (or `:TourHere`) is the way back —
+it returns to the current step in its own window, and brings the prose back if
+you dismissed it with `q`.
+
+It **replays** the step rather than restoring a saved cursor position, so the
+anchor is resolved again from scratch. Fix the code the step was describing and
+`g.` lands on where that line is now, not where it used to be.
+
+`g.` is the default because it is one of the few two-key `g` sequences Vim leaves
+entirely alone — `gt`, `go`, `g]` and `gh` all already mean something, and `]T`
+is `:tlast`.
 
 ### Picking a tour
 
@@ -415,6 +436,7 @@ require('tour').setup {
     dismiss = 'q',
     follow = '<CR>', -- follow a link without leaving your code
     open = 'gO',     -- open the prose in a window you can enter
+    here = 'g.',     -- go back to the step you are on
   },
   ui = {
     width = 64,          -- columns; a value <= 1 is a fraction of &columns

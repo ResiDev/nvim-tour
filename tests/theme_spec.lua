@@ -258,3 +258,47 @@ t.describe('inline: the drift badge', function()
     truthy(text_of(inline.build(opts), 1):find('drifted 68%', 1, true))
   end)
 end)
+
+t.describe('render: footer hints', function()
+  local render = require 'tour.render'
+
+  t.it('lists every live mapping when there is room', function()
+    local footer = render.footer(80)
+    for _, want in ipairs { ']t next', '[t prev', 'g. here', 'q close' } do
+      truthy(footer:find(want, 1, true), 'missing ' .. want)
+    end
+  end)
+
+  t.it('spells keycodes out rather than printing <CR>', function()
+    local footer = render.footer(80)
+    truthy(footer:find('Enter link', 1, true))
+    falsy(footer:find('<CR>', 1, true))
+  end)
+
+  t.it('fits the width it is given, at every width', function()
+    -- The hint is drawn into the border: one too many pushes the corner off the
+    -- end and the box stops being a box.
+    for width = 20, 80 do
+      local footer = render.footer(width)
+      if footer then
+        truthy(
+          vim.fn.strdisplaywidth(footer) <= width,
+          string.format('footer is %d wide at width %d', vim.fn.strdisplaywidth(footer), width)
+        )
+      end
+    end
+  end)
+
+  t.it('keeps moving and closing longest, dropping conveniences first', function()
+    -- 44 columns has room for four hints; `link` and `open` are the expendable
+    -- ones, so they go before `here` and long before `next`/`prev`.
+    local footer = render.footer(44)
+    truthy(footer:find(']t next', 1, true))
+    truthy(footer:find('q close', 1, true))
+    falsy(footer:find('gO open', 1, true))
+  end)
+
+  t.it('gives up entirely rather than overflowing a hopeless width', function()
+    falsy(render.footer(4))
+  end)
+end)

@@ -30,6 +30,10 @@ vim.api.nvim_create_user_command('TourGoto', function(opts)
   require('tour').goto_step(math.floor(n))
 end, { nargs = 1, desc = 'Jump to a tour step by number' })
 
+vim.api.nvim_create_user_command('TourHere', function()
+  require('tour').here()
+end, { desc = 'Go back to the current tour step' })
+
 vim.api.nvim_create_user_command('TourList', function()
   require('tour').list()
 end, { desc = 'Pick a step in the active tour' })

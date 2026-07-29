@@ -327,26 +327,58 @@ function M.key_label(lhs)
   return KEY_LABELS[lhs:lower()] or lhs
 end
 
-function M.footer()
+-- Display order, each with how readily it may be dropped when the box is too
+-- narrow to hold the whole hint. Moving a step and closing the prose are what
+-- you cannot guess; the rest are conveniences the README can teach.
+local FOOTER_HINTS = {
+  { 'next', 'next', 1 },
+  { 'prev', 'prev', 1 },
+  { 'follow', 'link', 4 },
+  { 'open', 'open', 4 },
+  { 'here', 'here', 3 },
+  { 'dismiss', 'close', 2 },
+}
+
+--- The `]t next  [t prev  q close` hint for the bottom border.
+---
+--- Trimmed to fit rather than allowed to overflow: the hint is drawn *into* the
+--- border, so one hint too many does not wrap, it pushes the corner off the end
+--- and the box stops being a box.
+---@param max_width integer|nil  columns available, borders excluded
+---@return string|nil
+function M.footer(max_width)
   local maps = config().mappings
-  local order = {
-    { 'next', 'next' },
-    { 'prev', 'prev' },
-    { 'follow', 'link' },
-    { 'open', 'open' },
-    { 'dismiss', 'close' },
-  }
-  local parts = {}
-  for _, entry in ipairs(order) do
+  local shown = {}
+  for _, entry in ipairs(FOOTER_HINTS) do
     local lhs = maps[entry[1]]
     if lhs and lhs ~= '' then
-      parts[#parts + 1] = string.format('%s %s', M.key_label(lhs), entry[2])
+      shown[#shown + 1] = { text = string.format('%s %s', M.key_label(lhs), entry[2]), drop = entry[3] }
     end
   end
-  if #parts == 0 then
-    return nil
+
+  local function render_hint()
+    local parts = {}
+    for _, hint in ipairs(shown) do
+      parts[#parts + 1] = hint.text
+    end
+    return table.concat(parts, '  ')
   end
-  return ' ' .. table.concat(parts, '  ') .. ' '
+
+  while #shown > 0 do
+    local text = render_hint()
+    if not max_width or vim.fn.strdisplaywidth(text) <= max_width - 2 then
+      return ' ' .. text .. ' '
+    end
+    -- Drop the most expendable, latest-listed hint and measure again.
+    local worst, at = 0, nil
+    for i, hint in ipairs(shown) do
+      if hint.drop >= worst then
+        worst, at = hint.drop, i
+      end
+    end
+    table.remove(shown, at)
+  end
+  return nil
 end
 
 --- `zz` centres the anchor in the whole window, which puts it off-centre in the
@@ -405,7 +437,7 @@ function M.reposition()
   geo.title = float.title
   geo.title_pos = 'left'
   geo.border = config().ui.border
-  geo.footer = M.footer()
+  geo.footer = M.footer(geo.width or float.width)
   geo.footer_pos = geo.footer and 'right' or nil
   pcall(vim.api.nvim_win_set_config, float.win, geo)
 end
@@ -464,7 +496,7 @@ function M.open_float(opts)
   local drift = M.drift(opts.loc)
   geo.title = drift and { { opts.title, 'TourTitle' }, { drift.label .. ' ', drift.hl } } or opts.title
   geo.title_pos = 'left'
-  geo.footer = M.footer()
+  geo.footer = M.footer(width)
   geo.footer_pos = geo.footer and 'right' or nil
   geo.noautocmd = true
   -- Focusable so `<C-w>w` can reach it to scroll long prose, but we never move
@@ -771,7 +803,7 @@ local function open_inline(opts)
   local lines = require('tour.inline').build {
     title = opts.title,
     body = body,
-    footer = M.footer(),
+    footer = M.footer(width),
     width = width,
     indent = string.rep(' ', indent_w),
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
