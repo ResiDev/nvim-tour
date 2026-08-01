@@ -131,6 +131,16 @@ end
 -- Mappings and autocmds
 ----------------------------------------------------------------------
 
+--- An action's keys as a list: the config accepts one key, a list, or `false`.
+---@param lhs string|string[]|false|nil
+---@return string[]
+local function keys_of(lhs)
+  if not lhs or lhs == '' then
+    return {}
+  end
+  return type(lhs) == 'table' and lhs or { lhs }
+end
+
 local function apply_mappings()
   state.saved_maps = {}
   local maps = cfg().mappings
@@ -144,20 +154,22 @@ local function apply_mappings()
     dim = M.toggle_dim,
   }
   for action, lhs in pairs(maps) do
-    if lhs and lhs ~= '' and actions[action] then
-      local existing = vim.fn.maparg(lhs, 'n', false, true)
-      if existing and not vim.tbl_isempty(existing) then
-        state.saved_maps[#state.saved_maps + 1] = existing
+    if actions[action] then
+      for _, key in ipairs(keys_of(lhs)) do
+        local existing = vim.fn.maparg(key, 'n', false, true)
+        if existing and not vim.tbl_isempty(existing) then
+          state.saved_maps[#state.saved_maps + 1] = existing
+        end
+        vim.keymap.set('n', key, actions[action], { desc = 'tour: ' .. action, silent = true })
       end
-      vim.keymap.set('n', lhs, actions[action], { desc = 'tour: ' .. action, silent = true })
     end
   end
 end
 
 local function restore_mappings()
   for _, lhs in pairs(cfg().mappings) do
-    if lhs and lhs ~= '' then
-      pcall(vim.keymap.del, 'n', lhs)
+    for _, key in ipairs(keys_of(lhs)) do
+      pcall(vim.keymap.del, 'n', key)
     end
   end
   for _, saved in ipairs(state.saved_maps or {}) do
@@ -565,16 +577,25 @@ function M.toggle_dim()
     return notify('no tour is active', vim.log.levels.WARN)
   end
   state.dim = not state.dim
+  render.refresh_footer()
   if not state.dim then
     render.clear_dim()
-    return notify 'dimming off'
+    return notify 'focus off'
   end
   local loc = state.loc
   if loc and loc.via ~= 'default' and state.bufnr and vim.api.nvim_buf_is_valid(state.bufnr) then
     local from, to = resolve.scope(state.bufnr, loc)
     render.apply_dim(state.bufnr, from, to)
   end
-  notify 'dimming on'
+  notify 'focus on'
+end
+
+--- Is focus (dimming) on for this session? Session intent, not whether any dim
+--- extmarks are currently drawn -- a broken step dims nothing, but the footer's
+--- `focus` hint should still show the switch as set.
+---@return boolean
+function M.focus_active()
+  return state ~= nil and state.dim == true
 end
 
 function M.next()

@@ -388,11 +388,50 @@ end
 ---@class tour.InlineOpts
 ---@field title string
 ---@field body string
----@field footer string|nil
+---@field footer string|[string, string][]|nil
 ---@field width integer   content width, excluding borders and padding
 ---@field indent string   leading whitespace, to sit under the anchored code
 ---@field border string
 ---@field drift { label: string, hl: string }|nil  shown beside the title
+
+--- The block's bottom line: the border row carrying the key hints. Split out
+--- from `build` so the footer can be redrawn in place when a hint changes
+--- state (the focus toggle), without rebuilding the whole block.
+---@param opts { footer: string|[string, string][]|nil, width: integer, indent: string|nil, border: string, style: string|nil }
+---@return table[]
+function M.footer_line(opts)
+  local style = opts.style or 'card'
+  local b = BORDERS[opts.border] or BORDERS.rounded
+  if style == 'rail' then
+    b = { '', '', '', '▎', '', '' }
+  end
+  local hz, vt, bl, br = b[2], b[4], b[5], b[6]
+  local width = math.max(20, opts.width)
+  local indent = opts.indent or ''
+
+  -- The footer arrives as `{text, highlight}` chunks; a bare string is wrapped
+  -- into one, padded the way the chunks come pre-padded.
+  local chunks = opts.footer or {}
+  if type(chunks) == 'string' then
+    local text = vim.trim(chunks)
+    chunks = text ~= '' and { { ' ' .. text .. ' ', 'TourFooter' } } or {}
+  end
+  local hint_w = 0
+  for _, chunk in ipairs(chunks) do
+    hint_w = hint_w + width_of(chunk[1])
+  end
+
+  if style == 'rail' then
+    local line = { { indent .. vt .. ' ', 'TourRail' } }
+    vim.list_extend(line, vim.deepcopy(chunks))
+    return pad(line, width_of(indent) + 2 + width)
+  end
+  local lead = math.max(0, width + 2 - hint_w - 1)
+  local line = { { indent .. bl .. string.rep(hz, lead), 'TourFloatBorder' } }
+  vim.list_extend(line, vim.deepcopy(chunks))
+  line[#line + 1] = { hz .. br, 'TourFloatBorder' }
+  return line
+end
 
 --- Build the `virt_lines` block for a step.
 ---@param opts tour.InlineOpts
@@ -403,7 +442,7 @@ function M.build(opts)
   if style == 'rail' then
     b = { '', '', '', '▎', '', '' }
   end
-  local tl, hz, tr, vt, bl, br = b[1], b[2], b[3], b[4], b[5], b[6]
+  local tl, hz, tr, vt = b[1], b[2], b[3], b[4]
   local width = math.max(20, opts.width)
   local indent = opts.indent or ''
   local bordered = vt ~= ''
@@ -450,21 +489,7 @@ function M.build(opts)
   end
 
   -- Bottom border, carrying the key hints.
-  local hint = opts.footer and vim.trim(opts.footer) or ''
-  if style == 'rail' then
-    lines[#lines + 1] = pad({
-      { indent .. vt .. ' ', 'TourRail' },
-      { hint, 'TourFooter' },
-    }, width_of(indent) + 2 + width)
-  else
-    local padded = hint ~= '' and (' ' .. hint .. ' ') or ''
-    local lead = math.max(0, width + 2 - width_of(padded) - 1)
-    lines[#lines + 1] = {
-      { indent .. bl .. string.rep(hz, lead), 'TourFloatBorder' },
-      { padded, 'TourFooter' },
-      { hz .. br, 'TourFloatBorder' },
-    }
-  end
+  lines[#lines + 1] = M.footer_line(opts)
 
   return lines
 end

@@ -93,23 +93,28 @@ optional.
 
 These exist only while a tour is active and are restored on |:TourStop|.
 
-    ]t      next step
-    [t      previous step
+    L  ]t   next step
+    H  [t   previous step
     q       dismiss the prose, without ending the tour
     <CR>    follow a link in the current step (|tour-links|)
             shown as `Enter` in the on-screen hints
     gO      open the prose in a window you can enter (|tour-open|)
-    gz      toggle dimming of the code outside the step's scope (|tour-dim|)
+    g.      go back to the step you are on
+    gz      toggle focus: dimming of the code outside the step's scope
+            (|tour-dim|)
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
-and put back when it stops, not merely deleted.
+and put back when it stops, not merely deleted. `L` and `H` shadow the
+cursor-to-bottom/top motions (|L|, |H|) only while the tour plays: following a
+tour is reading, and h/l is already how a Vim hand says back and forward.
 
 Note that `q` shadows macro recording for the duration of a tour. Rebind or
-disable it with `mappings.dismiss` if that bothers you (|tour-config|).
+disable any of these with `mappings` if they bother you (|tour-config|).
 
 The active mappings are printed along the bottom border of the prose, so the
 controls do not have to be memorised. Disabling a mapping removes it from the
-hint.
+hint; an action with several keys shows its first. The `focus` hint carries a
+`✓` while dimming is on.
 
 ==============================================================================
 WHERE THE PROSE GOES                                        *tour-placement*
@@ -137,7 +142,7 @@ plugin's own namespace, and they vanish with |:TourStop|. >
          6
             ╭─ Step 1/10 — Everything that runs at startup ──────────────╮
             │ This file, and only this file, is read when Neovim starts. │
-            ╰──────────────────────────── ]t next  [t prev  q close ─────╯
+            ╰────────────────────────────── L next  H prev  q close ─────╯
          7  vim.g.loaded_tour = true    1. Everything that runs at startup
          8
 <
@@ -436,11 +441,12 @@ Calling setup() is optional. Defaults: >
     require('tour').setup {
       tour_dir = '.tours',
       mappings = {
-        next = ']t',
-        prev = '[t',
+        next = { 'L', ']t' },
+        prev = { 'H', '[t' },
         dismiss = 'q',
         follow = '<CR>',
         open = 'gO',
+        here = 'g.',
         dim = 'gz',
       },
       ui = {
@@ -460,8 +466,9 @@ Calling setup() is optional. Defaults: >
     tour_dir            Directory holding `.tour` files, relative to the
                         repository root.
 
-    mappings            Normal-mode keys, active only during a tour. Set any
-                        to `false` to leave that key alone. `follow` follows a
+    mappings            Normal-mode keys, active only during a tour. Each
+                        action takes one key or a list of keys; set any to
+                        `false` to leave the keys alone. `follow` follows a
                         link without leaving your code (|tour-links|); `open`
                         opens the prose in a window you can enter
                         (|tour-open|).
@@ -484,8 +491,9 @@ Calling setup() is optional. Defaults: >
                         blank-line-delimited paragraph -- so the code the
                         prose is about is the only code at full colour.
                         Foreground only, and never on a broken step. The
-                        `dim` mapping toggles it for the rest of the tour;
-                        `q` clears it along with the prose. Default true.
+                        `dim` mapping toggles it for the rest of the tour,
+                        and the footer's `focus` hint shows the state; `q`
+                        clears it along with the prose. Default true.
                         Highlight group: `TourDim`.
 
                                                                 *tour-terms*

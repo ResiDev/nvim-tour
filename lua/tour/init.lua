@@ -13,11 +13,17 @@ M.config = {
   tour_dir = '.tours',
 
   --- Normal-mode mappings, active only while a tour is playing and restored on
-  --- `:TourStop`. Set any of them to `false` to leave the key alone.
-  ---@type table<string, string|false>
+  --- `:TourStop`. Each action takes one key or a list of keys; set any of them
+  --- to `false` to leave the keys alone.
+  ---@type table<string, string|string[]|false>
   mappings = {
-    next = ']t',
-    prev = '[t',
+    --- `L` and `H` because following a tour is reading, and h/l is already how
+    --- a Vim hand says back and forward -- shifted, so the bare motions keep
+    --- working. Their built-in meanings (cursor to top/bottom of screen) are
+    --- shadowed only while the tour plays. `]t`/`[t` remain as the
+    --- bracket-family spelling.
+    next = { 'L', ']t' },
+    prev = { 'H', '[t' },
     dismiss = 'q',
     --- Follow a link in the step's prose, without leaving your code.
     follow = '<CR>',
@@ -30,8 +36,9 @@ M.config = {
     --- alone -- `gt`, `go`, `g]` and `gh` all already mean something, and `]T`
     --- is `:tlast`.
     here = 'g.',
-    --- Toggle dimming for the rest of the tour. `gz` because, like `g.`, it is
-    --- a two-key `g` sequence Vim leaves alone.
+    --- Toggle focus -- dimming of the code outside the step's scope -- for the
+    --- rest of the tour. `gz` because, like `g.`, it is a two-key `g` sequence
+    --- Vim leaves alone. The footer's `focus` hint shows the current state.
     dim = 'gz',
   },
 

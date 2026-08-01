@@ -135,7 +135,11 @@ function M.groups(p, style)
   groups.TourFloatBorder = on_card { fg = M.blend(p.fg, base, 0.24) }
   groups.TourRail = on_card { fg = M.blend(p.accent, base, 0.65) }
   groups.TourTitle = on_card { fg = p.accent, bold = true }
-  groups.TourFooter = on_card { fg = M.blend(p.muted, base, 0.75), italic = true }
+  -- Two tones: the labels sit at the colorscheme's own muted colour -- quiet,
+  -- but no quieter than a comment, which is the floor of readable -- and the
+  -- keys a notch firmer, so a glance finds the thing to press.
+  groups.TourFooter = on_card { fg = p.muted, italic = true }
+  groups.TourFooterKey = on_card { fg = M.blend(p.fg, base, 0.80) }
 
   groups.TourBold = on_card { fg = M.blend(p.fg, base, 1.0), bold = true }
   groups.TourItalic = on_card { italic = true }

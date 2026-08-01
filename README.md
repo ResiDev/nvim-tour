@@ -65,18 +65,20 @@ While a tour is active:
 
 | Key | |
 | --- | --- |
-| `]t` | next step |
-| `[t` | previous step |
+| `L` or `]t` | next step |
+| `H` or `[t` | previous step |
 | `q` | dismiss the prose, without ending the tour |
 | `Enter` | follow a link in the current step |
 | `gO` | open the prose in a window you can enter |
 | `g.` | go back to the step you are on |
-| `gz` | toggle dimming for the rest of the tour |
+| `gz` | toggle focus (dimming) for the rest of the tour |
 
 These are set on start and **restored** on `:TourStop` — including Neovim's
 built-in `]t` / `[t` tag mappings, which are saved and put back rather than
-deleted. `q` shadows macro recording for the duration of a tour; if you record
-macros reflexively, rebind or disable it (see Configuration).
+deleted. `L` and `H` shadow the cursor-to-bottom/top-of-screen motions while
+the tour plays — following a tour is reading, and h/l is already how a Vim
+hand says back and forward. `q` shadows macro recording for the duration of a
+tour; if any of these bother you, rebind or disable them (see Configuration).
 
 The keys are printed along the bottom border of the prose, so you do not have to
 remember them. In a narrow window the hint drops its least essential entries
@@ -152,7 +154,7 @@ is never modified — the rows are `virt_lines` extmarks.
         │                                                                  │
         │ It defines six commands whose bodies are require calls, so       │
         │ nothing else in the plugin is loaded until you actually run one. │
-        ╰────────────────────────────────────── ]t next  [t prev  q close ─╯
+        ╰──────────────────────────────────────── L next  H prev  q close ─╯
      7  vim.g.loaded_tour = true    1. Everything that runs at startup
      8
 ```
@@ -438,8 +440,9 @@ It is a wash, not a wall: only the foreground is dimmed, and the surrounding
 code stays readable — the point is "read this first", not "there is nothing
 else".
 
-`gz` toggles it for the rest of the tour, `q` clears it along with the prose,
-and `ui.dim = false` turns it off entirely. A broken step never dims: greying
+`gz` toggles it for the rest of the tour — the `focus` hint in the prose's
+footer gains a `✓` while it is on. `q` clears it along with the prose, and
+`ui.dim = false` turns it off entirely. A broken step never dims: greying
 out everything around a guess would lend it confidence it has not earned.
 
 ### Term links (experimental)
@@ -464,13 +467,13 @@ require('tour').setup {
   tour_dir = '.tours',
   match_floor = 0.6,     -- lowest similarity a `text` anchor may resolve at
   mappings = {
-    next = ']t',
-    prev = '[t',
+    next = { 'L', ']t' }, -- one key or a list of keys, per action
+    prev = { 'H', '[t' },
     dismiss = 'q',
     follow = '<CR>', -- follow a link without leaving your code
     open = 'gO',     -- open the prose in a window you can enter
     here = 'g.',     -- go back to the step you are on
-    dim = 'gz',      -- toggle dimming for the rest of the tour
+    dim = 'gz',      -- toggle focus (dimming) for the rest of the tour
   },
   ui = {
     width = 64,          -- columns; a value <= 1 is a fraction of &columns
@@ -486,8 +489,9 @@ require('tour').setup {
 }
 ```
 
-Set any mapping to `false` to leave that key alone. The footer lists whichever
-mappings are enabled, so disabling one removes it from the hint.
+Set any mapping to `false` to leave that key alone; an action with several keys
+takes them as a list. The footer lists whichever mappings are enabled (the
+first key of a list), so disabling one removes it from the hint.
 
 ### Colours
 

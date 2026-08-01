@@ -67,6 +67,14 @@ t.describe('theme: derived groups', function()
     truthy(theme.luminance(g.TourAnchorLine.bg) < theme.luminance(g.TourHighlight.bg))
   end)
 
+  t.it('keeps the footer readable: labels at muted, keys a notch firmer', function()
+    local g = theme.groups(dark, 'card')
+    -- The muted colour is the floor of readable -- the footer must not be
+    -- washed out any further than a comment is.
+    eq(g.TourFooter.fg, dark.muted)
+    truthy(theme.luminance(g.TourFooterKey.fg) > theme.luminance(g.TourFooter.fg))
+  end)
+
   t.it('derives every group the renderer asks for', function()
     local g = theme.groups(dark, 'card')
     for _, name in ipairs {
@@ -75,6 +83,7 @@ t.describe('theme: derived groups', function()
       'TourRail',
       'TourTitle',
       'TourFooter',
+      'TourFooterKey',
       'TourBold',
       'TourItalic',
       'TourCode',
@@ -263,14 +272,20 @@ t.describe('render: footer hints', function()
   local render = require 'tour.render'
 
   t.it('lists every live mapping when there is room', function()
-    local footer = render.footer(80)
-    for _, want in ipairs { ']t next', '[t prev', 'g. here', 'q close' } do
+    local footer = render.footer_text(80)
+    for _, want in ipairs { 'L next', 'H prev', 'g. here', 'q close' } do
       truthy(footer:find(want, 1, true), 'missing ' .. want)
     end
   end)
 
+  t.it('teaches the first key of an action that has several', function()
+    local footer = render.footer_text(80)
+    truthy(footer:find('L next', 1, true))
+    falsy(footer:find(']t', 1, true))
+  end)
+
   t.it('spells keycodes out rather than printing <CR>', function()
-    local footer = render.footer(80)
+    local footer = render.footer_text(80)
     truthy(footer:find('Enter link', 1, true))
     falsy(footer:find('<CR>', 1, true))
   end)
@@ -279,7 +294,7 @@ t.describe('render: footer hints', function()
     -- The hint is drawn into the border: one too many pushes the corner off the
     -- end and the box stops being a box.
     for width = 20, 80 do
-      local footer = render.footer(width)
+      local footer = render.footer_text(width)
       if footer then
         truthy(
           vim.fn.strdisplaywidth(footer) <= width,
@@ -292,13 +307,21 @@ t.describe('render: footer hints', function()
   t.it('keeps moving and closing longest, dropping conveniences first', function()
     -- 44 columns has room for four hints; `link` and `open` are the expendable
     -- ones, so they go before `here` and long before `next`/`prev`.
-    local footer = render.footer(44)
-    truthy(footer:find(']t next', 1, true))
+    local footer = render.footer_text(44)
+    truthy(footer:find('L next', 1, true))
     truthy(footer:find('q close', 1, true))
     falsy(footer:find('gO open', 1, true))
   end)
 
+  t.it('keeps the focus state over the link and open conveniences', function()
+    -- The footer is the only place the dimming toggle's state is shown, so it
+    -- must not be the first casualty of a narrow box.
+    local footer = render.footer_text(56)
+    truthy(footer:find('gz focus', 1, true))
+    falsy(footer:find('gO open', 1, true))
+  end)
+
   t.it('gives up entirely rather than overflowing a hopeless width', function()
-    falsy(render.footer(4))
+    falsy(render.footer_text(4))
   end)
 end)

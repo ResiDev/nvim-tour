@@ -57,7 +57,7 @@ end
 
 -- Neovim 0.11+ ships default `]t` / `[t` mappings. Snapshot whatever is there
 -- so we can prove the tour hands the keys back exactly as it found them.
-local MAPPED_KEYS = { ']t', '[t', 'q' }
+local MAPPED_KEYS = { ']t', '[t', 'q', 'L', 'H' }
 local maps_before = {}
 for _, lhs in ipairs(MAPPED_KEYS) do
   maps_before[lhs] = vim.fn.maparg(lhs, 'n', false, true)
@@ -120,7 +120,7 @@ if not mark[4].virt_lines_above then
 end
 
 local text = block_text(mark)
-for _, want in ipairs { 'Step 1/4', 'The reduce', 'Raw accumulators', ']t next', '[t prev', 'q close' } do
+for _, want in ipairs { 'Step 1/4', 'The reduce', 'Raw accumulators', 'L next', 'H prev', 'q close' } do
   if not text:find(want, 1, true) then
     fail(string.format('inline block does not contain %q', want))
   end
@@ -152,9 +152,13 @@ if not inline_block() then
   end
 end
 
--- `]t` advances.
+-- `]t` advances, and so does `L`; `H` goes back.
 vim.api.nvim_feedkeys(']t', 'x', false)
 assert_eq(session.current().index, 2, ']t advanced the step')
+vim.api.nvim_feedkeys('H', 'x', false)
+assert_eq(session.current().index, 1, 'H went back a step')
+vim.api.nvim_feedkeys('L', 'x', false)
+assert_eq(session.current().index, 2, 'L advanced the step')
 
 -- Step 3: missing file must be reported, not crash.
 tour.goto_step(3)
@@ -319,12 +323,39 @@ if not drew then
   fail 'the block came back empty'
 end
 
--- The footer has to advertise the newer controls too.
-local hints = require('tour.render').footer()
-for _, key in ipairs { ']t', '[t', 'Enter', 'gO', 'q' } do
+-- The footer has to advertise the newer controls too, teaching the first key
+-- of each action.
+local hints = require('tour.render').footer_text()
+for _, key in ipairs { 'L next', 'H prev', 'Enter', 'gO', 'q' } do
   if not hints:find(key, 1, true) then
     fail(string.format('footer does not mention %s (got %q)', key, hints))
   end
+end
+
+-- The focus toggle shows its state in the footer: `ui.dim` defaults to on, so
+-- the hint starts checked, loses the mark when toggled off, and the block
+-- already on screen is refreshed rather than waiting for the next step.
+tour.goto_step(1)
+if not session.focus_active() then
+  fail 'focus is off at the start of a session despite ui.dim = true'
+end
+if not hints:find('focus ✓', 1, true) then
+  fail(string.format('footer does not show the focus toggle as on (got %q)', hints))
+end
+session.toggle_dim()
+if session.focus_active() then
+  fail 'toggle_dim did not turn focus off'
+end
+if require('tour.render').footer_text():find('focus ✓', 1, true) then
+  fail 'the focus hint kept its check mark after toggling off'
+end
+local toggled = inline_block(vim.api.nvim_get_current_buf())
+if toggled and block_text(toggled):find('focus ✓', 1, true) then
+  fail 'the on-screen block footer was not refreshed when focus toggled'
+end
+session.toggle_dim()
+if not require('tour.render').footer_text():find('focus ✓', 1, true) then
+  fail 'the focus hint did not regain its check mark after toggling back on'
 end
 
 -- The float modes have to keep clear of the anchored line as well.
@@ -350,7 +381,7 @@ for _, position in ipairs { 'far', 'beside', 'cursor' } do
       return type(c) == 'table' and c[1] or c
     end, footer))
   end
-  for _, key in ipairs { ']t', '[t', 'q' } do
+  for _, key in ipairs { 'L next', 'H prev', 'q close' } do
     if not (footer or ''):find(key, 1, true) then
       fail(string.format('position=%s: footer does not mention %s', position, key))
     end

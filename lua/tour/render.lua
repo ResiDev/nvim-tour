@@ -311,7 +311,7 @@ local function geometry(code_win, loc, width, height, side)
   return { relative = 'editor', row = row, col = col, width = width, height = height }, side
 end
 
---- The `]t next  [t prev  q close` hint along the bottom border, built from the
+--- The `L next  H prev  q close` hint along the bottom border, built from the
 --- mappings that are actually live.
 ---@return string|nil
 --- `<CR>` is Vim notation, not something a reader should have to decode.
@@ -331,46 +331,66 @@ end
 
 -- Display order, each with how readily it may be dropped when the box is too
 -- narrow to hold the whole hint. Moving a step and closing the prose are what
--- you cannot guess; the rest are conveniences the README can teach.
+-- you cannot guess; `focus` outlives the `link`/`open` conveniences because it
+-- is the only place the state of the dimming toggle is shown.
 local FOOTER_HINTS = {
   { 'next', 'next', 1 },
   { 'prev', 'prev', 1 },
-  { 'follow', 'link', 4 },
-  { 'open', 'open', 4 },
-  { 'dim', 'dim', 5 },
+  { 'follow', 'link', 5 },
+  { 'open', 'open', 6 },
+  { 'dim', 'focus', 4 },
   { 'here', 'here', 3 },
   { 'dismiss', 'close', 2 },
 }
 
---- The `]t next  [t prev  q close` hint for the bottom border.
+--- The `L next  H prev  q close` hint for the bottom border, as
+--- `{text, highlight}` chunks: keys in `TourFooterKey`, labels in `TourFooter`.
+--- Two tones rather than one, because a footer dim enough to stay out of the
+--- prose's way is too dim to read as a single wash -- the keys carry the
+--- brightness, the labels stay quiet.
 ---
 --- Trimmed to fit rather than allowed to overflow: the hint is drawn *into* the
 --- border, so one hint too many does not wrap, it pushes the corner off the end
 --- and the box stops being a box.
 ---@param max_width integer|nil  columns available, borders excluded
----@return string|nil
+---@return [string, string][]|nil
 function M.footer(max_width)
   local maps = config().mappings
   local shown = {}
   for _, entry in ipairs(FOOTER_HINTS) do
     local lhs = maps[entry[1]]
+    -- An action may hold several keys; the hint teaches the first one.
+    if type(lhs) == 'table' then
+      lhs = lhs[1]
+    end
     if lhs and lhs ~= '' then
-      shown[#shown + 1] = { text = string.format('%s %s', M.key_label(lhs), entry[2]), drop = entry[3] }
+      local label = entry[2]
+      -- `focus` is a toggle, so its hint carries its state.
+      if entry[1] == 'dim' and require('tour.session').focus_active() then
+        label = label .. ' ✓'
+      end
+      shown[#shown + 1] = { key = M.key_label(lhs), label = label, drop = entry[3] }
     end
   end
 
-  local function render_hint()
-    local parts = {}
+  -- Three columns between hints, so the pairs read as pairs and not as one
+  -- run of words; one column of padding against each border corner.
+  local function width_used()
+    local w = 2 + 3 * (#shown - 1)
     for _, hint in ipairs(shown) do
-      parts[#parts + 1] = hint.text
+      w = w + vim.fn.strdisplaywidth(hint.key .. ' ' .. hint.label)
     end
-    return table.concat(parts, '  ')
+    return w
   end
 
   while #shown > 0 do
-    local text = render_hint()
-    if not max_width or vim.fn.strdisplaywidth(text) <= max_width - 2 then
-      return ' ' .. text .. ' '
+    if not max_width or width_used() <= max_width then
+      local chunks = {}
+      for i, hint in ipairs(shown) do
+        chunks[#chunks + 1] = { (i == 1 and ' ' or '   ') .. hint.key, 'TourFooterKey' }
+        chunks[#chunks + 1] = { ' ' .. hint.label .. (i == #shown and ' ' or ''), 'TourFooter' }
+      end
+      return chunks
     end
     -- Drop the most expendable, latest-listed hint and measure again.
     local worst, at = 0, nil
@@ -382,6 +402,21 @@ function M.footer(max_width)
     table.remove(shown, at)
   end
   return nil
+end
+
+--- The footer flattened to plain text, for anything that cannot take chunks.
+---@param max_width integer|nil
+---@return string|nil
+function M.footer_text(max_width)
+  local chunks = M.footer(max_width)
+  if not chunks then
+    return nil
+  end
+  local parts = {}
+  for _, chunk in ipairs(chunks) do
+    parts[#parts + 1] = chunk[1]
+  end
+  return table.concat(parts)
 end
 
 --- `zz` centres the anchor in the whole window, which puts it off-centre in the
@@ -867,6 +902,41 @@ local function open_inline(opts)
       end
       vim.fn.winrestview { topline = math.max(1, top) }
     end)
+  end
+end
+
+--- Redraw only the footer of whatever prose is showing, so a stateful hint
+--- (the focus toggle) can change without replaying the step -- replaying would
+--- re-centre the window, which is a lot of movement for one glyph.
+function M.refresh_footer()
+  if M.float_is_open() then
+    return M.reposition()
+  end
+  if not M.inline_is_open() then
+    return
+  end
+  local cfg = config().ui
+  block.lines[#block.lines] = require('tour.inline').footer_line {
+    footer = M.footer(block.width),
+    width = block.width,
+    indent = string.rep(' ', block.indent),
+    border = type(cfg.border) == 'string' and cfg.border or 'rounded',
+    style = cfg.style,
+  }
+  if block.suspended then
+    -- A prose window is sitting on the blanked block; the new footer will be
+    -- drawn when it closes and the content comes back.
+    block.suspended = block.lines
+    return
+  end
+  local pos = vim.api.nvim_buf_get_extmark_by_id(block.buf, M.ns, block.id, {})
+  if pos and pos[1] then
+    pcall(vim.api.nvim_buf_set_extmark, block.buf, M.ns, pos[1], 0, {
+      id = block.id,
+      virt_lines = block.lines,
+      virt_lines_above = block.above,
+      priority = 120,
+    })
   end
 end
 
