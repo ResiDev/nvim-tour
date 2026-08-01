@@ -150,6 +150,11 @@ function M.groups(p, style)
   groups.TourSign = { fg = p.accent }
   groups.TourVirtText = { fg = M.blend(p.muted, base, 0.85), italic = true }
 
+  -- Dimmed context: everything outside the step's scope, washed toward the
+  -- background far enough to recede but not so far it becomes unreadable --
+  -- the point is "look here first", not "there is nothing else".
+  groups.TourDim = { fg = M.blend(p.fg, base, p.dark and 0.35 or 0.45) }
+
   groups.TourBroken = { fg = p.error, italic = true }
   groups.TourBrokenBg = p.bg and { bg = M.blend(p.error, p.bg, 0.14) } or { fg = p.error }
 

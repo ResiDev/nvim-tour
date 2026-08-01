@@ -99,6 +99,7 @@ These exist only while a tour is active and are restored on |:TourStop|.
     <CR>    follow a link in the current step (|tour-links|)
             shown as `Enter` in the on-screen hints
     gO      open the prose in a window you can enter (|tour-open|)
+    gz      toggle dimming of the code outside the step's scope (|tour-dim|)
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
 and put back when it stops, not merely deleted.
@@ -440,6 +441,7 @@ Calling setup() is optional. Defaults: >
         dismiss = 'q',
         follow = '<CR>',
         open = 'gO',
+        dim = 'gz',
       },
       ui = {
         width = 64,
@@ -450,6 +452,7 @@ Calling setup() is optional. Defaults: >
         max_height = 0.4,
         highlight_code = true,
         winbar = false,
+        dim = true,
       },
     }
 <
@@ -472,6 +475,17 @@ Calling setup() is optional. Defaults: >
     ui.highlight_code   Syntax-highlight fenced code blocks in a description
                         with Treesitter, when a parser for the fence language
                         is installed. Default true.
+
+                                                                  *tour-dim*
+    ui.dim              EXPERIMENTAL. While a step is showing, dim every line
+                        outside the step's scope -- the enclosing function or
+                        class per Treesitter, falling back to the surrounding
+                        blank-line-delimited paragraph -- so the code the
+                        prose is about is the only code at full colour.
+                        Foreground only, and never on a broken step. The
+                        `dim` mapping toggles it for the rest of the tour;
+                        `q` clears it along with the prose. Default true.
+                        Highlight group: `TourDim`.
 
     ui.width            Content width in columns. A value <= 1 is treated as a
                         fraction of 'columns'. Applies to the inline block too.

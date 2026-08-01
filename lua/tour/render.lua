@@ -32,6 +32,7 @@ function M.clear(bufnr)
     if M.block_buf() == bufnr then
       M.forget_block()
     end
+    M.forget_dim(bufnr)
   end
 end
 
@@ -335,6 +336,7 @@ local FOOTER_HINTS = {
   { 'prev', 'prev', 1 },
   { 'follow', 'link', 4 },
   { 'open', 'open', 4 },
+  { 'dim', 'dim', 5 },
   { 'here', 'here', 3 },
   { 'dismiss', 'close', 2 },
 }
@@ -868,6 +870,71 @@ local function open_inline(opts)
 end
 
 ----------------------------------------------------------------------
+-- Dimming (experimental)
+----------------------------------------------------------------------
+
+-- The two extmarks painting the buffer outside the step's scope, so the code
+-- the step is about is the only code at full colour.
+---@type { buf: integer?, ids: integer[] }
+local dim = { ids = {} }
+
+function M.dim_is_on()
+  return dim.buf ~= nil and vim.api.nvim_buf_is_valid(dim.buf)
+end
+
+function M.clear_dim()
+  if M.dim_is_on() then
+    for _, id in ipairs(dim.ids) do
+      pcall(vim.api.nvim_buf_del_extmark, dim.buf, M.ns, id)
+    end
+  end
+  dim = { ids = {} }
+end
+
+--- Drop the bookkeeping when the namespace has been cleared out from under it.
+function M.forget_dim(bufnr)
+  if dim.buf == bufnr then
+    dim = { ids = {} }
+  end
+end
+
+--- Dim every line outside `from..to` (1-indexed, inclusive).
+---
+--- One fg-only highlight over two ranges, at a priority above Treesitter and
+--- semantic tokens, so the surrounding code drops to a single quiet colour and
+--- the scope reads as the only thing lit. fg-only, because painting a
+--- background over most of the buffer is a wall, not a wash.
+---@param bufnr integer
+---@param from integer
+---@param to integer
+function M.apply_dim(bufnr, from, to)
+  M.clear_dim()
+  local last = vim.api.nvim_buf_line_count(bufnr)
+  dim.buf = bufnr
+
+  local function wash(start_row, end_row)
+    -- end_col 0 on the row *after* the region: full lines, nothing partial.
+    local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, start_row, 0, {
+      end_row = end_row,
+      end_col = 0,
+      hl_group = 'TourDim',
+      priority = 200,
+      strict = false,
+    })
+    if ok then
+      dim.ids[#dim.ids + 1] = id
+    end
+  end
+
+  if from > 1 then
+    wash(0, math.min(from - 1, last))
+  end
+  if to < last then
+    wash(to, last)
+  end
+end
+
+----------------------------------------------------------------------
 -- Mode dispatch
 ----------------------------------------------------------------------
 
@@ -888,6 +955,7 @@ end
 function M.dismiss()
   M.close_float()
   M.close_inline()
+  M.clear_dim()
 end
 
 function M.is_open()

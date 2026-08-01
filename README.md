@@ -71,6 +71,7 @@ While a tour is active:
 | `Enter` | follow a link in the current step |
 | `gO` | open the prose in a window you can enter |
 | `g.` | go back to the step you are on |
+| `gz` | toggle dimming for the rest of the tour |
 
 These are set on start and **restored** on `:TourStop` — including Neovim's
 built-in `]t` / `[t` tag mappings, which are saved and put back rather than
@@ -422,6 +423,25 @@ any of them fail. A tour whose anchors do not resolve is worse than no tour,
 because it sends me to the wrong line with confident prose attached.
 ````
 
+## Dimming (experimental)
+
+While a step is showing, every line outside the step's *scope* is washed toward
+the background, so the code the prose is about is the only code at full colour.
+The prose says "look here"; dimming makes the screen agree.
+
+The scope is the smallest definition-shaped Treesitter ancestor of the anchor —
+usually the enclosing function or class — so a whole construct stays lit, not
+one line in a sea of grey. Without a parser it falls back to the
+blank-line-delimited paragraph around the anchor.
+
+It is a wash, not a wall: only the foreground is dimmed, and the surrounding
+code stays readable — the point is "read this first", not "there is nothing
+else".
+
+`gz` toggles it for the rest of the tour, `q` clears it along with the prose,
+and `ui.dim = false` turns it off entirely. A broken step never dims: greying
+out everything around a guess would lend it confidence it has not earned.
+
 ## Configuration
 
 Defaults, all optional:
@@ -437,6 +457,7 @@ require('tour').setup {
     follow = '<CR>', -- follow a link without leaving your code
     open = 'gO',     -- open the prose in a window you can enter
     here = 'g.',     -- go back to the step you are on
+    dim = 'gz',      -- toggle dimming for the rest of the tour
   },
   ui = {
     width = 64,          -- columns; a value <= 1 is a fraction of &columns
@@ -446,6 +467,7 @@ require('tour').setup {
     inline_side = 'above', -- which side of the anchor inline prose sits on
     max_height = 0.4,    -- float height cap, as a fraction of the screen
     highlight_code = true,
+    dim = true,          -- experimental: dim the code outside the step's scope
   },
 }
 ```
@@ -472,7 +494,7 @@ Every group is still `default`-linked, so defining any of them yourself wins:
 `TourFloat`, `TourFloatBorder`, `TourRail`, `TourTitle`, `TourFooter`,
 `TourBold`, `TourItalic`, `TourCode`, `TourLink`, `TourHighlight`,
 `TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`,
-`TourDrift1`–`TourDrift4`.
+`TourDim`, `TourDrift1`–`TourDrift4`.
 
 `TourDrift1`–`4` are the drift ramp, worst to best. They are mixed from your
 colorscheme's `DiagnosticError`, `DiagnosticWarn` and `DiagnosticOk` so the scale

@@ -470,6 +470,73 @@ function M.step(step, lines, lang)
   return { line = 1, col = 0, end_line = 1, end_col = #lines[1], via = 'default' }, nil
 end
 
+--- The blank-line-delimited block around `lnum` -- the "paragraph" of code.
+---
+--- The scope fallback for buffers without a Treesitter parser: no syntax to
+--- lean on, but blank lines are how every language groups related statements.
+---@param lines string[]
+---@param lnum integer 1-indexed
+---@return integer from, integer to  1-indexed, inclusive
+function M.paragraph_range(lines, lnum)
+  lnum = math.max(1, math.min(lnum, #lines))
+  local function blank(i)
+    return (lines[i] or ''):match '^%s*$' ~= nil
+  end
+  local from, to = lnum, lnum
+  while from > 1 and not blank(from - 1) do
+    from = from - 1
+  end
+  while to < #lines and not blank(to + 1) do
+    to = to + 1
+  end
+  return from, to
+end
+
+--- The lines a step is "about": the smallest definition-shaped Treesitter
+--- ancestor of the anchor, so dimming leaves a whole function or class lit
+--- rather than one line in a sea of grey. Falls back to the paragraph when no
+--- parser is available or no ancestor qualifies.
+---
+--- The range always contains the anchored range -- a scope that cropped its own
+--- anchor would dim the very line the step points at.
+---@param bufnr integer
+---@param loc tour.Location
+---@return integer from, integer to  1-indexed, inclusive
+function M.scope(bufnr, loc)
+  local from, to
+
+  local ok, parser = pcall(vim.treesitter.get_parser, bufnr)
+  local tree = ok and parser and (parser:parse() or {})[1] or nil
+  if tree then
+    local node = tree:root():named_descendant_for_range(loc.line - 1, loc.col, loc.end_line - 1, loc.end_col)
+    while node do
+      local kind = node:type()
+      for _, marker in ipairs(DEFINITION_NODES) do
+        if kind:find(marker, 1, true) then
+          local sr, _, er = node:range()
+          -- Take the innermost qualifying ancestor that is more than the
+          -- anchored line itself; a one-line scope dims nothing worth dimming.
+          if er > sr then
+            from, to = sr + 1, er + 1
+          end
+          break
+        end
+      end
+      if from then
+        break
+      end
+      node = node:parent()
+    end
+  end
+
+  if not from then
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    from, to = M.paragraph_range(lines, loc.line)
+  end
+
+  return math.min(from, loc.line), math.max(to, loc.end_line)
+end
+
 --- Read a file as a list of lines. Impure; kept here so callers have one place
 --- to go from a step to a location.
 ---@param path string

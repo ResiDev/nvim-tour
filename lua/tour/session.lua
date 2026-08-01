@@ -141,6 +141,7 @@ local function apply_mappings()
     follow = M.follow,
     open = M.open_prose,
     here = M.here,
+    dim = M.toggle_dim,
   }
   for action, lhs in pairs(maps) do
     if lhs and lhs ~= '' and actions[action] then
@@ -344,6 +345,17 @@ function M.goto_step(index)
     broken = broken,
   }
 
+  -- Experimental. Dim the buffer outside the step's scope, so the code the
+  -- prose is about is the only code at full colour. Never on a broken or
+  -- unanchored step: dimming everything around a guess would lend it the
+  -- confidence it has not earned.
+  if state.dim and not broken and loc.via ~= 'default' then
+    local from, to = resolve.scope(bufnr, loc)
+    render.apply_dim(bufnr, from, to)
+  else
+    render.clear_dim()
+  end
+
   if broken then
     notify(string.format('step %d: %s', index, broken), vim.log.levels.WARN)
   end
@@ -527,6 +539,27 @@ function M.here()
   M.goto_step(state.index)
 end
 
+--- Toggle dimming for the rest of the tour.
+---
+--- A session-wide switch rather than a per-step one: turning it off is a
+--- statement about how you want to read, not about this step.
+function M.toggle_dim()
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  state.dim = not state.dim
+  if not state.dim then
+    render.clear_dim()
+    return notify 'dimming off'
+  end
+  local loc = state.loc
+  if loc and loc.via ~= 'default' and state.bufnr and vim.api.nvim_buf_is_valid(state.bufnr) then
+    local from, to = resolve.scope(state.bufnr, loc)
+    render.apply_dim(state.bufnr, from, to)
+  end
+  notify 'dimming on'
+end
+
 function M.next()
   if not state then
     return notify('no tour is active', vim.log.levels.WARN)
@@ -560,6 +593,7 @@ function M.start(tour)
     root = M.root(),
     win = vim.api.nvim_get_current_win(),
     saved_maps = {},
+    dim = cfg().ui.dim,
   }
   apply_mappings()
   setup_autocmds()

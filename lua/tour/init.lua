@@ -30,6 +30,9 @@ M.config = {
     --- alone -- `gt`, `go`, `g]` and `gh` all already mean something, and `]T`
     --- is `:tlast`.
     here = 'g.',
+    --- Toggle dimming for the rest of the tour. `gz` because, like `g.`, it is
+    --- a two-key `g` sequence Vim leaves alone.
+    dim = 'gz',
   },
 
   --- Lowest similarity a `text` anchor may resolve at. Above it the step plays
@@ -86,6 +89,12 @@ M.config = {
     --- Syntax-highlight fenced code blocks in a step's description, using the
     --- Treesitter parser for the fence's language when one is installed.
     highlight_code = true,
+
+    --- Experimental. While a step is showing, dim every line outside its scope
+    --- (the enclosing function or class, or the surrounding paragraph), so the
+    --- code the prose is about is the only code at full colour. Toggle it live
+    --- with the `dim` mapping; `q` clears it along with the prose.
+    dim = true,
   },
 }
 
