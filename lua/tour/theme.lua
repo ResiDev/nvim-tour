@@ -156,7 +156,7 @@ function M.groups(p, style)
   -- LSP reference highlight does -- "this word and the prose's word are the
   -- same word". Underline alone was tried first and disappears in most
   -- terminal setups.
-  groups.TourTerm = p.bg and { bg = M.blend(p.accent, p.bg, 0.15), underline = true, sp = p.accent }
+  groups.TourTerm = p.bg and { bg = M.blend(p.accent, p.bg, 0.32), underline = true, sp = p.accent }
     or { fg = p.accent, underline = true, bold = true }
 
   -- Dimmed context: everything outside the step's scope, washed toward the
