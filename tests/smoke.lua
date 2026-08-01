@@ -35,6 +35,7 @@ vim.fn.writefile({
         pattern = 'local totals = reduce',
         title = 'The reduce',
         description = 'Raw accumulators. See [the helper](src/helper.lua) and [step 2](#2).',
+        notes = { { text = '  return totals', note = 'still raw here' } },
       },
       { file = 'src/stats.lua', line = 8, description = 'The export.' },
       { file = 'src/gone.lua', line = 1, description = 'This file is missing on purpose.' },
@@ -128,6 +129,20 @@ end
 -- Markdown markers must be consumed, not printed.
 if text:find('**', 1, true) then
   fail 'inline block leaked markdown bold markers'
+end
+
+-- The step's margin note sits at the end of the line it quotes (line 5),
+-- independently of the step's own anchor (line 4).
+local note_found = false
+for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, { details = true })) do
+  for _, chunk in ipairs(m[4].virt_text or {}) do
+    if chunk[1]:find('still raw here', 1, true) then
+      note_found = m[2] == 4 or fail(string.format('margin note landed on row %d, expected 4', m[2]))
+    end
+  end
+end
+if not note_found then
+  fail 'the margin note was not rendered'
 end
 
 -- The pattern anchor must survive edits above it.

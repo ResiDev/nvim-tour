@@ -92,6 +92,7 @@ t.describe('theme: derived groups', function()
       'TourHighlight',
       'TourSign',
       'TourVirtText',
+      'TourNote',
       'TourBroken',
       'TourBrokenBg',
     } do

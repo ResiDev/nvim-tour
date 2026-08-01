@@ -12,6 +12,11 @@
 ---@field start tour.Position
 ---@field end_ tour.Position
 ---
+---@class tour.Note
+---@field text string           the annotated line, quoted verbatim
+---@field line integer|nil      1-indexed tie-break, like a step's
+---@field note string           one short remark, shown at the end of the line
+---
 ---@class tour.Step
 ---@field file string           repo-relative
 ---@field line integer|nil      1-indexed
@@ -21,6 +26,7 @@
 ---@field title string|nil
 ---@field description string    markdown
 ---@field selection tour.Selection|nil
+---@field notes tour.Note[]|nil margin notes scattered across the step's code
 ---
 ---@class tour.Tour
 ---@field title string
@@ -149,6 +155,45 @@ local function validate_step(raw, index)
     return step_fail('`symbol` must be a non-empty string')
   end
 
+  -- A tour.nvim extension: short remarks pinned to individual lines of the
+  -- step's code, each anchored the way a `text` step is -- by quoting the line.
+  -- The card carries the narrative; the notes sit on the lines themselves.
+  local notes
+  local notes_raw = nilify(raw.notes)
+  if notes_raw ~= nil then
+    if type(notes_raw) ~= 'table' or is_object(notes_raw) then
+      return step_fail('`notes` must be an array')
+    end
+    notes = {}
+    for j, n in ipairs(notes_raw) do
+      if not is_object(n) then
+        return step_fail('notes[%d] must be an object with `text` and `note`', j)
+      end
+      local ntext = nilify(n.text)
+      if type(ntext) ~= 'string' or ntext == '' then
+        return step_fail('notes[%d].text must be a non-empty string (the line, quoted verbatim)', j)
+      end
+      if ntext:find '\n' then
+        return step_fail('notes[%d].text must be a single line, without a newline', j)
+      end
+      local nnote = nilify(n.note)
+      if type(nnote) ~= 'string' or nnote == '' then
+        return step_fail('notes[%d].note must be a non-empty string', j)
+      end
+      if nnote:find '\n' then
+        return step_fail('notes[%d].note must be a single line -- a longer thought belongs in `description`', j)
+      end
+      local nline = nilify(n.line)
+      if nline ~= nil and (type(nline) ~= 'number' or nline < 1 or nline % 1 ~= 0) then
+        return step_fail('notes[%d].line must be a positive integer (1-indexed)', j)
+      end
+      notes[j] = { text = ntext, note = nnote, line = nline }
+    end
+    if #notes == 0 then
+      notes = nil
+    end
+  end
+
   local selection
   local sel_raw = nilify(raw.selection)
   if sel_raw ~= nil then
@@ -175,6 +220,7 @@ local function validate_step(raw, index)
     title = title,
     description = description,
     selection = selection,
+    notes = notes,
     ignored = #ignored > 0 and ignored or nil,
   }
 end

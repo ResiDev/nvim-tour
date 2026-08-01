@@ -313,6 +313,15 @@ local function find_text(text, lines, hint)
   }, nil
 end
 
+--- Locate a margin note's line: the same quote-the-line ladder as a `text`
+--- anchor, tolerating the same drift.
+---@param note tour.Note
+---@param lines string[]
+---@return tour.Location|nil, string|nil
+function M.note(note, lines)
+  return find_text(note.text, lines, note.line)
+end
+
 --- Locate a definition by name, using Treesitter's `locals` query.
 ---
 --- A tour.nvim extension over CodeTour: an agent writing `"symbol": "M.start"`

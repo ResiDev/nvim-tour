@@ -76,6 +76,30 @@ function M.check_links(step, root, step_count)
   return problems
 end
 
+--- Resolve every margin note of a step. A note that no longer finds its line
+--- is the same defect as a dead anchor: prose pointing at nothing.
+---@param step tour.Step
+---@param root string
+---@return string[] problems
+function M.check_notes(step, root)
+  if not step.notes then
+    return {}
+  end
+  local resolve = require 'tour.resolve'
+  local lines = resolve.read_lines(root .. '/' .. step.file)
+  if not lines then
+    return {} -- the missing file is already the anchor's problem to report
+  end
+  local problems = {}
+  for j, note in ipairs(step.notes) do
+    local _, err = resolve.note(note, lines)
+    if err then
+      problems[#problems + 1] = string.format('note %d (%s): %s', j, note.note, err)
+    end
+  end
+  return problems
+end
+
 --- Resolve every anchor of every tour.
 ---@param only string|nil restrict to one tour by name
 ---@return { ok: boolean, root: string, dir: string, tours: tour.TourReport[], problems: integer }
@@ -99,10 +123,11 @@ function M.run(only)
         for i, step in ipairs(tour.steps) do
           local loc, rerr = resolve.locate(step, root)
           local link_problems = M.check_links(step, root, #tour.steps)
-          if not loc or #link_problems > 0 then
+          local note_problems = M.check_notes(step, root)
+          if not loc or #link_problems > 0 or #note_problems > 0 then
             tour_ok = false
             report.ok = false
-            report.problems = report.problems + (loc and 0 or 1) + #link_problems
+            report.problems = report.problems + (loc and 0 or 1) + #link_problems + #note_problems
           end
           steps[i] = {
             index = i,
@@ -113,6 +138,7 @@ function M.run(only)
             line = loc and loc.line,
             error = rerr,
             links = link_problems,
+            notes = note_problems,
           }
         end
         report.tours[#report.tours + 1] =
@@ -142,7 +168,7 @@ function M.format(report)
         if not step.ok then
           bad = bad + 1
         end
-        bad = bad + #(step.links or {})
+        bad = bad + #(step.links or {}) + #(step.notes or {})
       end
       out[#out + 1] = string.format(
         '%s %s: %d step%s, %d problem%s',
@@ -157,8 +183,10 @@ function M.format(report)
         if not step.ok then
           out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, step.error)
         end
-        for _, problem in ipairs(step.links or {}) do
-          out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, problem)
+        for _, list in ipairs { step.links or {}, step.notes or {} } do
+          for _, problem in ipairs(list) do
+            out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, problem)
+          end
         end
       end
     end
@@ -181,7 +209,8 @@ function M.quickfix(report)
       items[#items + 1] = { filename = tour.path, lnum = 1, text = tour.error, type = 'E' }
     end
     for _, step in ipairs(tour.steps or {}) do
-      local lnum = (not step.ok or #(step.links or {}) > 0) and (M.step_line(tour.path, step.index) or 1) or nil
+      local flawed = not step.ok or #(step.links or {}) > 0 or #(step.notes or {}) > 0
+      local lnum = flawed and (M.step_line(tour.path, step.index) or 1) or nil
       if not step.ok then
         items[#items + 1] = {
           filename = tour.path,
@@ -191,13 +220,15 @@ function M.quickfix(report)
           type = 'E',
         }
       end
-      for _, problem in ipairs(step.links or {}) do
-        items[#items + 1] = {
-          filename = tour.path,
-          lnum = lnum,
-          text = string.format('step %d (%s): %s', step.index, step.file, problem),
-          type = 'W',
-        }
+      for _, list in ipairs { step.links or {}, step.notes or {} } do
+        for _, problem in ipairs(list) do
+          items[#items + 1] = {
+            filename = tour.path,
+            lnum = lnum,
+            text = string.format('step %d (%s): %s', step.index, step.file, problem),
+            type = 'W',
+          }
+        end
       end
     end
   end

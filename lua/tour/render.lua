@@ -34,6 +34,7 @@ function M.clear(bufnr)
     end
     M.forget_dim(bufnr)
     M.forget_terms(bufnr)
+    M.forget_notes(bufnr)
   end
 end
 
@@ -1052,6 +1053,53 @@ function M.apply_terms(bufnr, ranges)
 end
 
 ----------------------------------------------------------------------
+-- Margin notes
+----------------------------------------------------------------------
+
+-- The step's short remarks, at the end of the lines they are about. Cleared
+-- with the prose, like the term links: they are the step's voice, not the
+-- buffer's own decoration.
+---@type { buf: integer?, ids: integer[] }
+local notes = { ids = {} }
+
+function M.clear_notes()
+  if notes.buf and vim.api.nvim_buf_is_valid(notes.buf) then
+    for _, id in ipairs(notes.ids) do
+      pcall(vim.api.nvim_buf_del_extmark, notes.buf, M.ns, id)
+    end
+  end
+  notes = { ids = {} }
+end
+
+--- Drop the bookkeeping when the namespace has been cleared out from under it.
+function M.forget_notes(bufnr)
+  if notes.buf == bufnr then
+    notes = { ids = {} }
+  end
+end
+
+--- Pin each remark to the end of its resolved line.
+---@param bufnr integer
+---@param items { line: integer, note: string }[]
+function M.apply_notes(bufnr, items)
+  M.clear_notes()
+  notes.buf = bufnr
+  local last = vim.api.nvim_buf_line_count(bufnr)
+  for _, item in ipairs(items) do
+    local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, math.min(item.line, last) - 1, 0, {
+      virt_text = { { '  ◂ ' .. item.note, 'TourNote' } },
+      virt_text_pos = 'eol',
+      hl_mode = 'combine',
+      priority = 120,
+      strict = false,
+    })
+    if ok then
+      notes.ids[#notes.ids + 1] = id
+    end
+  end
+end
+
+----------------------------------------------------------------------
 -- Mode dispatch
 ----------------------------------------------------------------------
 
@@ -1074,6 +1122,7 @@ function M.dismiss()
   M.close_inline()
   M.clear_dim()
   M.clear_terms()
+  M.clear_notes()
 end
 
 function M.is_open()

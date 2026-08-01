@@ -29,7 +29,10 @@ JSON, CodeTour schema:
       "text": "the anchored line, copied exactly as it appears",
       "line": 42,
       "title": "Three or four words",
-      "description": "Markdown. What this changes about what the reader now knows."
+      "description": "Markdown. What this changes about what the reader now knows.",
+      "notes": [
+        { "text": "    return acc", "line": 47, "note": "raw counts, no division yet" }
+      ]
     }
   ]
 }
@@ -38,7 +41,9 @@ JSON, CodeTour schema:
 Per step: `file` and `description` are required. Anchors, in resolution order:
 `text` (the line quoted verbatim), `pattern` (JS-flavoured regex), `symbol` (a
 definition's name, Treesitter-resolved), `selection` (1-based start/end
-positions), `line` (1-indexed). `title` is strongly recommended.
+positions), `line` (1-indexed). `title` is strongly recommended. `notes` is
+optional: short remarks pinned to individual lines, rendered at the end of
+those lines while the step shows.
 
 ## Rules
 
@@ -67,6 +72,13 @@ positions), `line` (1-indexed). `title` is strongly recommended.
   and is what VS Code understands, but prefer `text` — escaping is the thing
   most likely to go wrong. If you do write a `pattern`: JS regex flavour, first
   match from the top wins, and lookarounds/backreferences are refused.
+- **Put the mechanics in `notes`, the narrative in `description`.** When a
+  step's block has lines that each deserve a remark, pin them in place with
+  `notes` — each one anchored like a step: quote the line verbatim in `text`,
+  give `line` as a tie-break, keep `note` to one short clause. The description
+  then says why the block matters instead of walking it line by line; the
+  reader sees each remark next to the line it is about. Dead notes fail
+  verification like dead anchors.
 - **Link related places** in a description with `[label](path/to/file.ts)`,
   `[label](path/to/file.ts:42)`, `[label](path/to/file.ts#pattern)`, or
   `[label](#4)` to point at another step. The label is what shows; the target

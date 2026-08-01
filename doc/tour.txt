@@ -216,6 +216,24 @@ Step fields ~
                         {"start": {"line": 3, "character": 5},
                          "end":   {"line": 4, "character": 2}}
 <                   Both `line` and `character` are 1-based, per CodeTour.
+    notes           array, optional. Margin notes: short remarks pinned to
+                    individual lines of the step's code, rendered as quiet
+                    virtual text at the end of each line while the step is
+                    showing. A tour.nvim extension. See |tour-notes|.
+
+                                                                  *tour-notes*
+Each note is anchored like a `text` step -- quote the line verbatim, add
+`line` as a tie-break -- and carries one short remark: >
+
+    "notes": [
+      { "text": "    return acc", "line": 47, "note": "raw counts here" }
+    ]
+<
+The step's description explains the block from outside; notes sit on the lines
+themselves. They resolve independently of the step's anchor, tolerate the same
+drift a `text` anchor does, and are cleared with the prose. A note whose line
+is gone is skipped at play time and reported by |:TourCheck|. Highlight group:
+`TourNote`.
 
 Other CodeTour fields (`ref`, `isPrimary`, `commands`, `shellCommands`,
 `view`, `nextTour`, `when`, `stepMarker`) are ignored rather than rejected, so
@@ -566,6 +584,9 @@ TourAnchorLine      A quieter wash across the whole anchored line.
 TourSign            The marker in the sign column.
                                                           *hl-TourVirtText*
 TourVirtText        The one-line summary at the end of the anchored line.
+                                                              *hl-TourNote*
+TourNote            A margin note at the end of the line it annotates
+                    (|tour-notes|).
                                                             *hl-TourBroken*
                                                           *hl-TourBrokenBg*
 TourBroken          A step whose anchor did not resolve, and the wash across

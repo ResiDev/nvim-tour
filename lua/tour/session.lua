@@ -385,6 +385,23 @@ function M.goto_step(index)
     render.clear_terms()
   end
 
+  -- Margin notes: each remark is anchored on its own by quoting its line, so
+  -- they hold even when the step's own anchor has drifted -- but not when the
+  -- step is broken, where any decoration would lend the guess confidence.
+  if step.notes and not broken then
+    local buf_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local placed = {}
+    for _, note in ipairs(step.notes) do
+      local nloc = resolve.note(note, buf_lines)
+      if nloc then
+        placed[#placed + 1] = { line = nloc.line, note = note.note }
+      end
+    end
+    render.apply_notes(bufnr, placed)
+  else
+    render.clear_notes()
+  end
+
   if broken then
     notify(string.format('step %d: %s', index, broken), vim.log.levels.WARN)
   end

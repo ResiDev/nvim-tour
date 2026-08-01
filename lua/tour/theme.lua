@@ -154,6 +154,11 @@ function M.groups(p, style)
   groups.TourSign = { fg = p.accent }
   groups.TourVirtText = { fg = M.blend(p.muted, base, 0.85), italic = true }
 
+  -- A margin note sits at the end of a code line, so it must read as clearly
+  -- not-code: italic, at the muted colour -- quiet, but readable, because
+  -- unlike the summary it is content, not a reminder.
+  groups.TourNote = { fg = p.muted, italic = true }
+
   -- A term the prose names, where it occurs in the code. A tint plus the
   -- underline, in the same accent family as the anchor highlight but one notch
   -- lighter: the token keeps its syntax colour, and the wash reads the way an

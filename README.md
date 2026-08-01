@@ -213,6 +213,7 @@ Per step:
 | `pattern` | JS-flavoured regex matched against the file's content |
 | `symbol` | a definition's name, resolved with Treesitter — a tour.nvim extension |
 | `selection` | `{"start": {"line", "character"}, "end": {…}}`, both 1-based |
+| `notes` | margin notes pinned to individual lines — a tour.nvim extension |
 
 **Anchor resolution order: `text`, `pattern`, `symbol`, `selection.start`,
 `line`, then the top of the file.**
@@ -310,6 +311,46 @@ reported broken — it never falls back to `line`.
 `symbol` is a tour.nvim extension. VS Code ignores unknown fields, so a tour
 using it still opens there; give the step a `line` as well if you want a
 sensible fallback in another editor.
+
+### `notes` — margin notes, on the lines themselves
+
+A step's description explains a block from outside; the reader still has to map
+sentence three to line five. `notes` closes that gap: short remarks pinned to
+individual lines of the step's code, rendered as quiet virtual text at the end
+of each line while the step is showing.
+
+```json
+{
+  "file": "src/Card.tsx",
+  "text": "const totals = decks.reduce((acc, d) => {",
+  "line": 42,
+  "description": "This builds the accumulator the next step divides.",
+  "notes": [
+    { "text": "    acc.new += d.newCount", "line": 44, "note": "denormalised on the deck row" },
+    { "text": "    return acc", "line": 47, "note": "raw counts, no division yet" }
+  ]
+}
+```
+
+```
+  const totals = decks.reduce((acc, d) => {
+    acc.new += d.newCount   ◂ denormalised on the deck row
+    ...
+    return acc              ◂ raw counts, no division yet
+```
+
+The card carries the narrative — *why* this code is here, what it sets up for
+the next step. The notes carry the mechanics — *what and where* — on the lines
+themselves.
+
+Each note is anchored exactly like a `text` step: quote the line verbatim, add
+`line` as a tie-break. Notes resolve independently of the step's own anchor, so
+they tolerate the same drift and survive each other's lines moving. A note is
+one line; a longer thought belongs in the description. A note whose line is
+gone is skipped at play time and reported by `:TourCheck`, like a dead link.
+
+Notes are a tour.nvim extension; VS Code ignores the field. Highlight group:
+`TourNote`.
 
 ### Links
 
@@ -420,6 +461,12 @@ Rules:
   expect to move wholesale: `"symbol": "M.start"` finds it wherever it went.
   `pattern` (a JS regex) still works and is what VS Code understands, but prefer
   `text` — escaping is the thing most likely to go wrong.
+- **Put the mechanics in `notes`, the narrative in `description`.** When a
+  step's block has lines that each deserve a remark, pin them in place:
+  `"notes": [{"text": "the line, quoted verbatim", "line": 44, "note": "one
+  short clause"}]`. They render at the end of those lines, next to the code
+  they describe. The description then says why the block matters, instead of
+  walking it line by line. One line of text and one clause of note each.
 - **Link related places** with `[label](path/to/file.ts)`,
   `[label](path/to/file.ts:42)` or `[label](#4)` to point at another step. The
   label is what shows; the target is followable.

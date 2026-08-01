@@ -237,6 +237,41 @@ t.describe('check: reporting', function()
   end)
 end)
 
+t.describe('margin notes', function()
+  t.it('resolves a note by its quoted line', function()
+    local loc, err = resolve.note({ text = '  return x + 1', note = 'n' }, LUA)
+    falsy(err)
+    eq(loc.line, 4)
+  end)
+
+  t.it('breaks ties with the note line hint', function()
+    local lines = { 'local a = 1', 'local a = 1' }
+    eq(resolve.note({ text = 'local a = 1', line = 2, note = 'n' }, lines).line, 2)
+  end)
+
+  t.it('reports a note whose line is gone rather than guessing', function()
+    local loc, err = resolve.note({ text = 'this line was deleted entirely', note = 'n' }, LUA)
+    falsy(loc)
+    truthy(err)
+  end)
+
+  t.it('check counts a dead note as a problem', function()
+    local root = vim.fn.tempname()
+    vim.fn.mkdir(root, 'p')
+    vim.fn.writefile({ 'local x = 1', 'return x' }, root .. '/a.lua')
+    local problems = check.check_notes({
+      file = 'a.lua',
+      description = 'd',
+      notes = {
+        { text = 'return x', note = 'fine' },
+        { text = 'nothing like this anywhere at all', note = 'dead' },
+      },
+    }, root)
+    eq(#problems, 1)
+    contains(problems[1], 'dead')
+  end)
+end)
+
 t.describe('dim scope', function()
   t.it('expands a paragraph to the nearest blank lines', function()
     local from, to = resolve.paragraph_range(LUA, 4)

@@ -67,6 +67,59 @@ t.describe('parse: valid tours', function()
     contains(err, 'non-empty')
   end)
 
+  t.it('carries margin notes through, anchored like text anchors', function()
+    local tour, err = parse.tour(json {
+      title = 'T',
+      steps = {
+        {
+          file = 'a.lua',
+          line = 3,
+          description = 'd',
+          notes = {
+            { text = '  acc.new += d.newCount', line = 4, note = 'denormalised on the deck row' },
+            { text = 'return acc', note = 'raw counts, no division yet' },
+          },
+        },
+      },
+    })
+    falsy(err)
+    eq(#tour.steps[1].notes, 2)
+    eq(tour.steps[1].notes[1].text, '  acc.new += d.newCount')
+    eq(tour.steps[1].notes[1].line, 4)
+    eq(tour.steps[1].notes[2].note, 'raw counts, no division yet')
+    falsy(tour.steps[1].notes[2].line)
+  end)
+
+  t.it('rejects a note without its quoted line or its remark', function()
+    local _, err = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', description = 'd', notes = { { note = 'orphaned' } } } },
+    })
+    contains(err, 'notes[1].text')
+    local _, err2 = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', description = 'd', notes = { { text = 'x' } } } },
+    })
+    contains(err2, 'notes[1].note')
+  end)
+
+  t.it('rejects a multi-line remark, pointing at `description` instead', function()
+    local _, err = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', description = 'd', notes = { { text = 'x', note = 'a\nb' } } } },
+    })
+    contains(err, 'description')
+  end)
+
+  t.it('drops an empty notes array rather than keeping it', function()
+    local tour, err = parse.tour(json {
+      title = 'T',
+      steps = { { file = 'a.lua', description = 'd', notes = {} } },
+    })
+    falsy(err)
+    falsy(tour.steps[1].notes)
+  end)
+
   t.it('ignores unknown top-level and step fields', function()
     local raw = vim.deepcopy(VALID)
     raw.isPrimary = true
