@@ -398,13 +398,18 @@ winbar is your layout, not the plugin's).
 ## Writing tours with an AI agent
 
 The repo ships the authoring instructions as a Claude Code skill in
-[`skills/writing-tours/`](skills/writing-tours/SKILL.md). Symlink it into your
+[`skills/writing-tours/`](skills/writing-tours/SKILL.md). Copy it into your
 personal skills directory once and it is available in every project, loaded
 only when a tour is being written:
 
 ```sh
-ln -s /path/to/tour.nvim/skills/writing-tours ~/.claude/skills/writing-tours
+cp -r /path/to/tour.nvim/skills/writing-tours ~/.claude/skills/writing-tours
 ```
+
+A copy rather than a symlink, deliberately: sandboxed and remote Claude Code
+sessions often mount `~/.claude` without the directory the plugin lives in,
+and a symlink pointing out of the mount dangles silently — the skill just
+never appears. Re-run the copy when the skill changes.
 
 The agent picks it up when asked to explain a flow or write a tour, or invoke
 it explicitly with `/writing-tours`.
