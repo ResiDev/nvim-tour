@@ -356,7 +356,20 @@ winbar is your layout, not the plugin's).
 
 ## Writing tours with an AI agent
 
-Drop this into your `CLAUDE.md` (or equivalent):
+The repo ships the authoring instructions as a Claude Code skill in
+[`skills/writing-tours/`](skills/writing-tours/SKILL.md). Symlink it into your
+personal skills directory once and it is available in every project, loaded
+only when a tour is being written:
+
+```sh
+ln -s /path/to/tour.nvim/skills/writing-tours ~/.claude/skills/writing-tours
+```
+
+The agent picks it up when asked to explain a flow or write a tour, or invoke
+it explicitly with `/writing-tours`.
+
+For other agents (or if you prefer always-on instructions), drop this into your
+`CLAUDE.md` / `AGENTS.md`:
 
 ````markdown
 ## Writing code tours
