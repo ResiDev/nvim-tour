@@ -55,6 +55,29 @@ function M.links(body)
   return out
 end
 
+--- The identifier-shaped code spans of a body, in reading order, deduplicated.
+---
+--- These are the terms the prose is *about*: anything the author put in
+--- backticks that looks like a name rather than a phrase. Fenced code blocks
+--- are excluded -- quoting a block is showing code, not naming a term -- and so
+--- is anything with spaces, operators or no letters in it.
+---@param body string
+---@return string[]
+function M.code_terms(body)
+  local seen, out = {}, {}
+  local prose = body:gsub('```.-```', ''):gsub('```.*$', '')
+  for term in prose:gmatch '`([^`\n]+)`' do
+    -- Names: word characters, dots, colons -- `M.start`, `vim.opt`, `job_id`.
+    -- Trailing `()` is how prose says "the function"; the code says it bare.
+    term = term:gsub('%(%)$', '')
+    if #term >= 2 and term:match '^[%w_][%w_.:]*$' and term:match '%a' and not seen[term] then
+      seen[term] = true
+      out[#out + 1] = term
+    end
+  end
+  return out
+end
+
 --- The link whose `[label](target)` span contains `col` on this line.
 ---
 --- Used by the prose window, where the markdown is real text and the cursor can

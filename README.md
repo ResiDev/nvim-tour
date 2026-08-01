@@ -442,6 +442,19 @@ else".
 and `ui.dim = false` turns it off entirely. A broken step never dims: greying
 out everything around a guess would lend it confidence it has not earned.
 
+### Term links (experimental)
+
+Dimming's counterpart, inside the lit scope: every identifier the step's prose
+names in backticks — `` `job_id` ``, `` `M.start` `` — is underlined where it
+occurs in the scope, in the accent colour. The explanation's words and the
+code's words are the same words, and now they look it.
+
+It costs the author nothing: the terms are read out of the description the
+prose already has. Whole words only (`start` never lights up inside
+`restart`), phrases and fenced code blocks are ignored, and a trailing `()` is
+dropped so `` `helper()` `` finds `helper`. Cleared with the prose;
+`ui.link_terms = false` turns it off. Highlight group: `TourTerm`.
+
 ## Configuration
 
 Defaults, all optional:
@@ -468,6 +481,7 @@ require('tour').setup {
     max_height = 0.4,    -- float height cap, as a fraction of the screen
     highlight_code = true,
     dim = true,          -- experimental: dim the code outside the step's scope
+    link_terms = true,   -- experimental: underline the prose's `terms` in the code
   },
 }
 ```
@@ -494,7 +508,7 @@ Every group is still `default`-linked, so defining any of them yourself wins:
 `TourFloat`, `TourFloatBorder`, `TourRail`, `TourTitle`, `TourFooter`,
 `TourBold`, `TourItalic`, `TourCode`, `TourLink`, `TourHighlight`,
 `TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`,
-`TourDim`, `TourDrift1`–`TourDrift4`.
+`TourDim`, `TourTerm`, `TourDrift1`–`TourDrift4`.
 
 `TourDrift1`–`4` are the drift ramp, worst to best. They are mixed from your
 colorscheme's `DiagnosticError`, `DiagnosticWarn` and `DiagnosticOk` so the scale

@@ -453,6 +453,7 @@ Calling setup() is optional. Defaults: >
         highlight_code = true,
         winbar = false,
         dim = true,
+        link_terms = true,
       },
     }
 <
@@ -486,6 +487,14 @@ Calling setup() is optional. Defaults: >
                         `dim` mapping toggles it for the rest of the tour;
                         `q` clears it along with the prose. Default true.
                         Highlight group: `TourDim`.
+
+                                                                *tour-terms*
+    ui.link_terms       EXPERIMENTAL. Underline each identifier the step's
+                        prose names in backticks where it occurs in the
+                        step's scope, wiring the explanation's words to the
+                        code's. Whole words only; phrases and fenced blocks
+                        are ignored. Cleared with the prose. Default true.
+                        Highlight group: `TourTerm`.
 
     ui.width            Content width in columns. A value <= 1 is treated as a
                         fraction of 'columns'. Applies to the inline block too.

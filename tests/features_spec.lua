@@ -280,3 +280,38 @@ t.describe('dim scope', function()
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
 end)
+
+t.describe('term links', function()
+  local code_terms = inline.code_terms
+
+  t.it('collects identifier-shaped code spans, in order, once each', function()
+    eq(code_terms 'The `guard` calls `M.helper()` before `guard` returns.', { 'guard', 'M.helper' })
+  end)
+
+  t.it('ignores phrases, operators and fenced blocks', function()
+    local terms = code_terms 'Not `a + b`, not `two words`, not `--`, and not:\n```lua\nlocal fenced = 1\n```\nbut `job_id` yes.'
+    eq(terms, { 'job_id' })
+  end)
+
+  t.it('drops the trailing call parens prose likes to add', function()
+    eq(code_terms 'see `helper()`', { 'helper' })
+  end)
+
+  t.it('finds whole-word occurrences only, within the given lines', function()
+    local ranges = resolve.term_ranges(LUA, 7, 9, { 'helper' })
+    -- Line 8 is `  return helper(name)`; line 3 defines helper but is outside.
+    eq(#ranges, 1)
+    eq(ranges[1].line, 8)
+    eq(LUA[8]:sub(ranges[1].col + 1, ranges[1].end_col), 'helper')
+  end)
+
+  t.it('does not light a term inside a longer name', function()
+    eq(#resolve.term_ranges({ 'local restart = start()' }, 1, 1, { 'start' }), 1)
+  end)
+
+  t.it('matches dotted names as written', function()
+    local ranges = resolve.term_ranges(LUA, 7, 7, { 'M.start' })
+    eq(#ranges, 1)
+    eq(LUA[7]:sub(ranges[1].col + 1, ranges[1].end_col), 'M.start')
+  end)
+end)

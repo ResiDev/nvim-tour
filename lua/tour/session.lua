@@ -345,15 +345,32 @@ function M.goto_step(index)
     broken = broken,
   }
 
-  -- Experimental. Dim the buffer outside the step's scope, so the code the
-  -- prose is about is the only code at full colour. Never on a broken or
-  -- unanchored step: dimming everything around a guess would lend it the
-  -- confidence it has not earned.
-  if state.dim and not broken and loc.via ~= 'default' then
-    local from, to = resolve.scope(bufnr, loc)
-    render.apply_dim(bufnr, from, to)
+  -- Experimental. Two attention aids, both driven by the step's scope and
+  -- neither applied to a broken or unanchored step -- decorating the code
+  -- around a guess would lend it confidence it has not earned.
+  --
+  -- Dim: the code outside the scope drops to one quiet colour, so the code the
+  -- prose is about is the only code at full colour.
+  --
+  -- Terms: every identifier the prose names in backticks is underlined where
+  -- it occurs inside the scope, wiring the explanation's words to the code's.
+  local scope_from, scope_to
+  if not broken and loc.via ~= 'default' and (state.dim or cfg().ui.link_terms) then
+    scope_from, scope_to = resolve.scope(bufnr, loc)
+  end
+
+  if state.dim and scope_from then
+    render.apply_dim(bufnr, scope_from, scope_to)
   else
     render.clear_dim()
+  end
+
+  if cfg().ui.link_terms and scope_from then
+    local named = require('tour.inline').code_terms(step.description)
+    local buf_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    render.apply_terms(bufnr, resolve.term_ranges(buf_lines, scope_from, scope_to, named))
+  else
+    render.clear_terms()
   end
 
   if broken then

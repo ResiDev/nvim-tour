@@ -33,6 +33,7 @@ function M.clear(bufnr)
       M.forget_block()
     end
     M.forget_dim(bufnr)
+    M.forget_terms(bufnr)
   end
 end
 
@@ -935,6 +936,52 @@ function M.apply_dim(bufnr, from, to)
 end
 
 ----------------------------------------------------------------------
+-- Term links (experimental)
+----------------------------------------------------------------------
+
+-- The extmarks underlining the prose's terms in the code, cleared with the
+-- prose: they are the prose's fingers, not the buffer's own decoration.
+---@type { buf: integer?, ids: integer[] }
+local terms = { ids = {} }
+
+function M.clear_terms()
+  if terms.buf and vim.api.nvim_buf_is_valid(terms.buf) then
+    for _, id in ipairs(terms.ids) do
+      pcall(vim.api.nvim_buf_del_extmark, terms.buf, M.ns, id)
+    end
+  end
+  terms = { ids = {} }
+end
+
+--- Drop the bookkeeping when the namespace has been cleared out from under it.
+function M.forget_terms(bufnr)
+  if terms.buf == bufnr then
+    terms = { ids = {} }
+  end
+end
+
+--- Underline every occurrence the resolver found.
+---@param bufnr integer
+---@param ranges { line: integer, col: integer, end_col: integer }[]
+function M.apply_terms(bufnr, ranges)
+  M.clear_terms()
+  terms.buf = bufnr
+  for _, r in ipairs(ranges) do
+    local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, r.line - 1, r.col, {
+      end_row = r.line - 1,
+      end_col = r.end_col,
+      hl_group = 'TourTerm',
+      hl_mode = 'combine',
+      priority = 205,
+      strict = false,
+    })
+    if ok then
+      terms.ids[#terms.ids + 1] = id
+    end
+  end
+end
+
+----------------------------------------------------------------------
 -- Mode dispatch
 ----------------------------------------------------------------------
 
@@ -956,6 +1003,7 @@ function M.dismiss()
   M.close_float()
   M.close_inline()
   M.clear_dim()
+  M.clear_terms()
 end
 
 function M.is_open()

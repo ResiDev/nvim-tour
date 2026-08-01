@@ -537,6 +537,40 @@ function M.scope(bufnr, loc)
   return math.min(from, loc.line), math.max(to, loc.end_line)
 end
 
+--- Every whole-word occurrence of `terms` in `lines[from..to]`.
+---
+--- Whole-word: an occurrence bounded by identifier characters is a different
+--- name -- `start` must not light up inside `restart`. The boundary characters
+--- are `[%w_]` on both sides, checked manually because the terms themselves may
+--- contain dots and colons, which Lua's `%f` frontier cannot express as a set.
+---@param lines string[]
+---@param from integer 1-indexed, inclusive
+---@param to integer   1-indexed, inclusive
+---@param terms string[]
+---@return { line: integer, col: integer, end_col: integer }[] 0-based columns
+function M.term_ranges(lines, from, to, terms)
+  local out = {}
+  for lnum = math.max(1, from), math.min(to, #lines) do
+    local line = lines[lnum]
+    for _, term in ipairs(terms) do
+      local init = 1
+      while true do
+        local s, e = line:find(term, init, true)
+        if not s then
+          break
+        end
+        local before = s > 1 and line:sub(s - 1, s - 1) or ''
+        local after = line:sub(e + 1, e + 1)
+        if not before:match '[%w_.]' and not after:match '[%w_]' then
+          out[#out + 1] = { line = lnum, col = s - 1, end_col = e }
+        end
+        init = e + 1
+      end
+    end
+  end
+  return out
+end
+
 --- Read a file as a list of lines. Impure; kept here so callers have one place
 --- to go from a step to a location.
 ---@param path string

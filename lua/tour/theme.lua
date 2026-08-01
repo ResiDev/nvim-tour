@@ -150,6 +150,11 @@ function M.groups(p, style)
   groups.TourSign = { fg = p.accent }
   groups.TourVirtText = { fg = M.blend(p.muted, base, 0.85), italic = true }
 
+  -- A term the prose names, where it occurs in the code: an underline in the
+  -- accent colour, and nothing else -- the token keeps its syntax colour, the
+  -- underline just says "this word and the prose's word are the same word".
+  groups.TourTerm = { underline = true, sp = p.accent }
+
   -- Dimmed context: everything outside the step's scope, washed toward the
   -- background far enough to recede but not so far it becomes unreadable --
   -- the point is "look here first", not "there is nothing else".

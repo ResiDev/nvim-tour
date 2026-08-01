@@ -90,6 +90,11 @@ M.config = {
     --- Treesitter parser for the fence's language when one is installed.
     highlight_code = true,
 
+    --- Experimental. Underline each identifier the step's prose names in
+    --- backticks where it occurs in the step's scope, so the explanation's
+    --- words are visibly wired to the code's. Cleared with the prose.
+    link_terms = true,
+
     --- Experimental. While a step is showing, dim every line outside its scope
     --- (the enclosing function or class, or the surrounding paragraph), so the
     --- code the prose is about is the only code at full colour. Toggle it live
