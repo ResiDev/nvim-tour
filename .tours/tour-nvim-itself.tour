@@ -1,80 +1,111 @@
 {
   "$schema": "https://aka.ms/codetour-schema",
   "title": "How tour.nvim plays a tour",
-  "description": "A tour of the plugin's own source, following one keypress from :Tour to the prose on screen.",
-  "isPrimary": true,
+  "description": "The whole pipeline, from :Tour to :TourStop -- now told in stages.",
   "steps": [
     {
+      "stage": "Nothing loads until you ask",
       "file": "plugin/tour.lua",
-      "pattern": "vim\\.g\\.loaded_tour = true",
-      "title": "Everything that runs at startup",
-      "description": "This file, and only this file, is read when Neovim starts.\n\nIt defines the commands, and every one of their bodies is a `require` call, so nothing else in the plugin is loaded until you actually run one. That is the entire startup cost: one guard variable and a handful of command definitions.\n\nTry it: press **Enter** to jump straight to [the resolver](lua/tour/resolve.lua), or **gO** to step inside this block — then `gf` or Enter on any link follows it, and you can search and yank like any buffer."
+      "text": "vim.g.loaded_tour = true",
+      "line": 7,
+      "description": "This file, and only this file, is read when Neovim starts. One guard variable and a handful of command definitions -- that is the entire startup cost."
     },
     {
+      "file": "plugin/tour.lua",
+      "text": "  require('tour').next()",
+      "line": 18,
+      "description": "Every command body is a `require` call, so nothing else in the plugin loads until you actually run one.\n\nTry it: **Enter** jumps to [the resolver](lua/tour/resolve.lua); **gO** steps inside this card, where `gf` or Enter follows any link."
+    },
+    {
+      "stage": "Choosing is separated from playing",
       "file": "lua/tour/init.lua",
       "symbol": "M.start",
-      "title": "`:Tour` with no argument",
-      "description": "So `:Tour` lands here.\n\nThe important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, reports the ones that failed, and hands a validated tour to the session. Choosing is separated from playing.\n\nNote how this step is anchored, too — `\"symbol\": \"M.start\"` rather than a line number or a regex. More on that in [step 6](#6) — press **Enter** to jump there."
+      "description": "So `:Tour` lands here, and the important detail is what this function is *not*: it holds no state. It finds the `.tour` files, parses each one, and hands a validated tour to the session."
     },
     {
       "file": "lua/tour/parse.lua",
       "symbol": "validate_step",
-      "title": "Where a bad tour file dies",
-      "description": "Parsing is the last point where a malformed tour can be caught cheaply, so this is where the strictness lives.\n\nEvery failure carries the step index — `step 4: missing required field 'file'` — because the author's next move is to open the JSON and fix that step. A stack trace would not tell them which one."
+      "description": "Parsing is the last point where a malformed tour can be caught cheaply, so this is where the strictness lives. Every failure carries the step index -- `step 4: missing required field 'file'` -- because the author's next move is to open the JSON and fix that step."
     },
     {
+      "stage": "Anchors refuse rather than guess",
       "file": "lua/tour/resolve.lua",
       "symbol": "M.step",
-      "title": "The rule the whole plugin is built around",
-      "description": "This function decides where a step points, and it is pure: a step plus the file's lines, nothing else.\n\nRead the order — `pattern`, `symbol`, `selection`, `line`. Now read what happens when `pattern` fails: it returns an error. It does **not** try `line` next.\n\nThat is deliberate. A tour that silently lands on the wrong line while showing confident prose about it is worse than no tour at all.\n\nCompare the two refusals directly: [the symbol path](lua/tour/resolve.lua#no definition named) and [the pattern path](lua/tour/resolve.lua#did not match anything)."
+      "description": "This function decides where a step points, and it is pure: a step plus the file's lines, nothing else. Read the order -- `text`, `pattern`, `symbol`, `selection`, `line`."
     },
     {
       "file": "lua/tour/resolve.lua",
-      "symbol": "M.js_to_vim",
-      "title": "The awkward part",
-      "description": "CodeTour's `pattern` is a JavaScript regex. Lua patterns cannot express it, and taking a regex dependency was off the table.\n\nSo patterns are translated into Vim's very-magic syntax, which is close enough to JS that most real patterns pass through nearly unchanged. Where the two flavours disagree the translation has to be exact rather than plausible: `\\b` becomes a lookaround pair rather than Vim's `\\<` or `\\>`, because which of those two applies depends on the text being matched and not on the pattern.\n\nNote what happens on a construct with no faithful Vim equivalent — lookahead, backreferences, `\\uFFFF`. It refuses. Same principle as the step above: an approximate translation would match the wrong thing silently.\n\nBelieving that took evidence. `make fuzz` runs a few thousand generated regexes through a real JavaScript engine and through this function and compares where each one matches; it found five mistranslations that 130 unit tests had not, and one pattern that hung the editor."
+      "text": "      return nil, string.format('pattern did not match anything in this file: /%s/', step.pattern)",
+      "line": 435,
+      "description": "When `pattern` fails, this is what happens instead of trying `line` next: an error. A tour that silently lands on the wrong line under confident prose is worse than no tour at all."
     },
     {
       "file": "lua/tour/resolve.lua",
       "symbol": "M.find_symbol",
-      "title": "Anchoring to meaning instead of text",
-      "description": "Which brings us to why steps 2 through 5 are anchored by `symbol`.\n\nA regex anchors to *characters*; this anchors to a **definition**. When the signature of `M.step` gained a third parameter, the old pattern `function M\\.step\\(step, lines\\)` stopped matching — a symbol anchor would not have noticed.\n\nIt prefers Treesitter's `locals` query and falls back to walking the tree for definition-shaped nodes, because query files are not on every runtimepath and an anchor that works on only some setups is worse than none."
+      "description": "`symbol` anchors to a **definition**, not to characters: when `M.step` gained a third parameter, the old regex stopped matching -- a symbol anchor would not have noticed.\n\nIt prefers Treesitter's `locals` query and falls back to walking the tree, because query files are not on every runtimepath."
+    },
+    {
+      "stage": "The awkward translation",
+      "file": "lua/tour/resolve.lua",
+      "symbol": "M.js_to_vim",
+      "description": "CodeTour's `pattern` is a JavaScript regex, which Lua patterns cannot express, so patterns are translated into Vim's very-magic syntax. Where the two flavours disagree the translation must be exact rather than plausible: `\\b` becomes a lookaround pair, because Vim's `\\<` vs `\\>` depends on the text, not the pattern."
+    },
+    {
+      "file": "lua/tour/resolve.lua",
+      "text": "        return nil, 'unsupported: lookaround / named group `' .. js:sub(i, i + 2) .. '`'",
+      "line": 190,
+      "description": "A construct with no faithful Vim equivalent is refused, not approximated -- the same principle as the resolution order: matching the wrong thing silently is the one unforgivable failure."
+    },
+    {
+      "file": "Makefile",
+      "text": "fuzz:",
+      "line": 19,
+      "description": "Believing the translation took evidence. This target runs thousands of generated regexes through a real JavaScript engine and through `js_to_vim` and compares where each one matches; it found five mistranslations that 130 unit tests had not, and one pattern that hung the editor."
+    },
+    {
+      "stage": "The agent checks its own homework",
+      "file": "lua/tour/check.lua",
+      "symbol": "M.run",
+      "description": "That regression was not found by a human. `nvim --headless -c 'TourCheck' -c 'qall'` resolves every anchor of every tour and exits non-zero if any fail -- an agent writes a tour, runs this, and reads its own homework back before claiming it is done."
     },
     {
       "file": "lua/tour/check.lua",
-      "symbol": "M.run",
-      "title": "How the agent checks its own work",
-      "description": "That regression was not found by a human. It was found by `nvim --headless -c 'TourCheck' -c 'qall'`, which resolves every anchor of every tour and exits non-zero if any fail.\n\nThis is the point of the whole design. An agent writes a tour, then runs this and reads its own homework back before claiming it is done — instead of you discovering step 4 is wrong halfway through a walkthrough.\n\nSee it work: [the report format](lua/tour/check.lua#function M\\.format), or [the Makefile target](Makefile:6) that runs it."
+      "symbol": "M.format",
+      "description": "The report names the offending step and what broke, because the fix is always the same move: open that step, repair its anchor, re-run."
+    },
+    {
+      "stage": "Arriving somewhere",
+      "file": "lua/tour/session.lua",
+      "symbol": "M.goto_step",
+      "description": "The only function that moves you. It resolves against the *buffer*, not the file on disk, which is why a step still lands correctly after you have inserted ten lines above it without saving."
     },
     {
       "file": "lua/tour/session.lua",
-      "symbol": "M.goto_step",
-      "title": "Arriving somewhere",
-      "description": "This is the only function that moves you.\n\nIt resolves against the *buffer*, not the file on disk, which is why a `pattern` step still lands correctly after you have inserted ten lines above it without saving.\n\nAnd when resolution fails, look at what it does not do: no cursor movement. The prose appears where you already are, saying which anchor broke."
+      "text": "    -- Anchor the message to wherever the cursor already is; do not guess a line.",
+      "line": 364,
+      "description": "And when resolution fails, look at what does *not* happen: no cursor movement. The prose appears where you already are, saying which anchor broke."
     },
     {
+      "stage": "The page, not a window",
       "file": "lua/tour/inline.lua",
       "symbol": "M.build",
-      "title": "Why the prose is not a window",
-      "description": "A floating window has to go *somewhere*, and every somewhere covers code you wanted to read.\n\nSo by default the prose is not a window at all. This builds `virt_lines` — virtual rows that Neovim inserts into the buffer's layout without touching its text, pushing the code below the anchor down, the way an inline image pushes text down in a word processor.\n\nNothing can be covered, because nothing is on top of anything. You are reading this in it right now.\n\nThe wrapping behind it is [wrap_segments](lua/tour/inline.lua#function M\\.wrap_segments), which had to be rewritten once — see [why](lua/tour/inline.lua#invisible to the line breaker)."
+      "description": "A floating window has to go *somewhere*, and every somewhere covers code you wanted to read. So the prose is `virt_lines` -- virtual rows pushed into the buffer's layout without touching its text. Nothing can be covered, because nothing is on top of anything. You are reading this in it right now."
     },
     {
       "file": "lua/tour/theme.lua",
       "symbol": "M.groups",
-      "title": "Why it does not look pasted on",
-      "description": "The first version linked these colours to `NormalFloat` and `Search`, and the block read as a foreign object dropped onto the buffer — because it was one. `NormalFloat` is a different surface, usually a different black.\n\nEvery colour here is mixed from your own `Normal` plus one accent lifted from the colorscheme, so the block is the page you are already on, raised a few percent. If `Normal` has no background, neither does this — transparent setups stay transparent.\n\nThe colour maths is [blend](lua/tour/theme.lua#function M\\.blend); the palette is read in [palette](lua/tour/theme.lua#function M\\.palette)."
+      "description": "Every colour is mixed from your own `Normal` plus one accent lifted from the colorscheme, so the card is the page you are already on, raised a few percent. The first version linked to `NormalFloat` and read as a foreign object dropped onto the buffer -- because it was one."
     },
     {
       "file": "lua/tour/render.lua",
       "symbol": "geometry",
-      "title": "The window modes, for when you want one",
-      "description": "Floats are still available, and this is the arithmetic behind them: `beside` puts one to the right of the code if the widest visible line leaves room, `far` pins it to the screen edge furthest from the step, `cursor` hugs the anchored range.\n\nOne rule holds across all of them — the float is opened with `false` for `enter`, so focus never leaves your code. A panel you have to dismiss before you can type is the failure mode this plugin is most at risk of."
+      "description": "Floats still exist for those who want them: `beside` sits level with the step when the widest line leaves room, `far` pins to the opposite screen edge, `cursor` hugs the range. Every one opens with `enter = false` -- focus never leaves your code."
     },
     {
+      "stage": "Leaving no trace",
       "file": "lua/tour/session.lua",
       "symbol": "M.stop",
-      "title": "Leaving no trace",
-      "description": "The corollary of touching mappings, autocmds, extmarks, a winbar and possibly a float: all of them have to come back off.\n\n`]t` and `[t` shadow Neovim's built-in tag-navigation mappings while a tour runs, so they are saved on start and restored here — not merely deleted."
+      "description": "Mappings, autocmds, extmarks, a winbar, possibly a float: all of it has to come back off. `]t` and `[t` shadow Neovim's built-in tag navigation while a tour runs, so they are saved on start and restored here -- not merely deleted."
     }
   ]
 }
