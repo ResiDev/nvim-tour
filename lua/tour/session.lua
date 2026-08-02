@@ -147,6 +147,8 @@ local function apply_mappings()
   local actions = {
     next = M.next,
     prev = M.prev,
+    stage_next = M.next_stage,
+    stage_prev = M.prev_stage,
     dismiss = render.dismiss,
     follow = M.follow,
     open = M.open_prose,
@@ -274,6 +276,36 @@ local function playback_win()
   return cur
 end
 
+--- The current stage's other parts that anchor in the same file as `step`,
+--- each resolved against `bufnr`. A sibling that fails to resolve is simply
+--- absent rather than guessed at, the same bargain a broken step gets.
+---@param bufnr integer
+---@param step tour.Step
+---@param index integer
+---@return { step: tour.Step, loc: tour.Location, index: integer }[]
+local function stage_siblings(bufnr, step, index)
+  local out = {}
+  if not state.tour.staged then
+    return out
+  end
+  local stage = state.tour.stages[step.stage_index]
+  if stage.to == stage.from then
+    return out
+  end
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+  local ft = vim.bo[bufnr].filetype
+  for i = stage.from, stage.to do
+    local sib = state.tour.steps[i]
+    if i ~= index and sib.file == step.file then
+      local sloc = resolve.step(sib, lines, ft)
+      if sloc then
+        out[#out + 1] = { step = sib, loc = sloc, index = i }
+      end
+    end
+  end
+  return out
+end
+
 --- Jump to step `index` of the active tour.
 ---@param index integer
 function M.goto_step(index)
@@ -346,8 +378,34 @@ function M.goto_step(index)
     end)
   end
 
-  local title = step.title and step.title ~= '' and string.format(' Step %d/%d — %s ', index, #steps, step.title)
-    or string.format(' Step %d/%d ', index, #steps)
+  -- A staged tour titles the card by chapter -- `Stage 2/5 — The wire · 3/4`
+  -- -- so H/L reads as walking one explanation, not hopping between eleven.
+  -- A tour without `stage` fields keeps the old step numbering.
+  local title
+  -- `stages` is derived by the parser; a tour table handed straight to
+  -- `start()` may not carry it, and then plays exactly as before.
+  local stages = state.tour.stages or {}
+  local stage = stages[step.stage_index or 0]
+  if state.tour.staged and stage then
+    local head = stage.title or step.title
+    local parts = stage.to - stage.from + 1
+    local counter = parts > 1 and string.format(' · %d/%d', step.part, parts) or ''
+    title = head and head ~= '' and string.format(' Stage %d/%d — %s%s ', step.stage_index, #stages, head, counter)
+      or string.format(' Stage %d/%d%s ', step.stage_index, #stages, counter)
+  else
+    title = step.title and step.title ~= '' and string.format(' Step %d/%d — %s ', index, #steps, step.title)
+      or string.format(' Step %d/%d ', index, #steps)
+  end
+
+  -- The stage map: one dot per part, so a stage that spans files never springs
+  -- the journey on you. Only when there is a journey to map.
+  local map
+  if state.tour.staged and stage and stage.to > stage.from then
+    map = {}
+    for i = stage.from, stage.to do
+      map[#map + 1] = { file = vim.fs.basename(steps[i].file), current = i == index }
+    end
+  end
 
   render.show {
     title = title,
@@ -355,6 +413,7 @@ function M.goto_step(index)
     code_win = win,
     loc = loc,
     broken = broken,
+    map = map,
   }
 
   -- Experimental. Two attention aids, both driven by the step's scope and
@@ -371,8 +430,25 @@ function M.goto_step(index)
     scope_from, scope_to = resolve.scope(bufnr, loc)
   end
 
+  -- The trail: the stage's other parts in this file collapse to one quiet line
+  -- each at their anchors, so the stage's shape is visible in the code and H/L
+  -- visibly walks it. Their scopes join the lit region when dimming -- the
+  -- stage, not the part, is the thing being read.
+  local siblings = (not broken and loc.via ~= 'default') and stage_siblings(bufnr, step, index) or {}
+  local trail = {}
+  for _, sib in ipairs(siblings) do
+    if sib.loc.line ~= loc.line then
+      trail[#trail + 1] = { line = sib.loc.line, text = sib.step.description }
+    end
+  end
+  render.apply_trail(bufnr, trail)
+
   if state.dim and scope_from then
-    render.apply_dim(bufnr, scope_from, scope_to)
+    local lit = { { scope_from, scope_to } }
+    for _, sib in ipairs(siblings) do
+      lit[#lit + 1] = { resolve.scope(bufnr, sib.loc) }
+    end
+    render.apply_dim(bufnr, lit)
   else
     render.clear_dim()
   end
@@ -601,8 +677,12 @@ function M.toggle_dim()
   end
   local loc = state.loc
   if loc and loc.via ~= 'default' and state.bufnr and vim.api.nvim_buf_is_valid(state.bufnr) then
-    local from, to = resolve.scope(state.bufnr, loc)
-    render.apply_dim(state.bufnr, from, to)
+    local step = state.tour.steps[state.index]
+    local lit = { { resolve.scope(state.bufnr, loc) } }
+    for _, sib in ipairs(stage_siblings(state.bufnr, step, state.index)) do
+      lit[#lit + 1] = { resolve.scope(state.bufnr, sib.loc) }
+    end
+    render.apply_dim(state.bufnr, lit)
   end
   notify 'focus on'
 end
@@ -633,6 +713,37 @@ function M.prev()
     return notify 'this is the first step'
   end
   M.goto_step(state.index - 1)
+end
+
+--- Jump to the next stage's first part. In a tour without `stage` fields every
+--- step is its own stage, so this degrades to `next`.
+function M.next_stage()
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  local stages = state.tour.stages
+  local cur = state.tour.steps[state.index].stage_index
+  if cur >= #stages then
+    return notify 'this is the last stage (:TourStop to finish)'
+  end
+  M.goto_step(stages[cur + 1].from)
+end
+
+--- Jump a stage back, the way `(` and `{` move: from inside a stage, first to
+--- its opening part; from the opening part, to the previous stage's.
+function M.prev_stage()
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  local stages = state.tour.stages
+  local step = state.tour.steps[state.index]
+  if step.part > 1 then
+    return M.goto_step(stages[step.stage_index].from)
+  end
+  if step.stage_index <= 1 then
+    return notify 'this is the first stage'
+  end
+  M.goto_step(stages[step.stage_index - 1].from)
 end
 
 --- Start a loaded tour.

@@ -11,6 +11,7 @@ CONTENTS                                                         *tour-contents*
     3. Mappings ............................. |tour-mappings|
        Where the prose goes ................. |tour-placement|
     4. Tour file format ..................... |tour-format|
+       Stages ............................... |tour-stages|
     5. Anchor resolution .................... |tour-anchors|
     6. Patterns ............................. |tour-patterns|
        Symbol anchors ....................... |tour-symbols|
@@ -60,6 +61,13 @@ optional.
                                                                    *:TourPrev*
 :TourPrev               Go to the previous step.
 
+                                                              *:TourStageNext*
+:TourStageNext          Jump to the next stage's first part (|tour-stages|).
+
+                                                              *:TourStagePrev*
+:TourStagePrev          Jump back to this stage's first part; from a stage's
+                        first part, to the previous stage's.
+
                                                                    *:TourGoto*
 :TourGoto {n}           Jump to step {n} of the active tour.
 
@@ -95,6 +103,8 @@ These exist only while a tour is active and are restored on |:TourStop|.
 
     L  ]t   next step
     H  [t   previous step
+    J       next stage's first part (|tour-stages|)
+    K       this stage's first part, then the previous stage's
     q       dismiss the prose, without ending the tour
     <CR>    follow a link in the current step (|tour-links|)
             shown as `Enter` in the on-screen hints
@@ -106,7 +116,9 @@ These exist only while a tour is active and are restored on |:TourStop|.
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
 and put back when it stops, not merely deleted. `L` and `H` shadow the
 cursor-to-bottom/top motions (|L|, |H|) only while the tour plays: following a
-tour is reading, and h/l is already how a Vim hand says back and forward.
+tour is reading, and h/l is already how a Vim hand says back and forward. `J`
+and `K` shadow |J| and |K| the same way, moving a stage at a time the way
+|(| and |{| move.
 
 Note that `q` shadows macro recording for the duration of a tour. Rebind or
 disable any of these with `mappings` if they bother you (|tour-config|).
@@ -220,6 +232,28 @@ Step fields ~
                     individual lines of the step's code, rendered as quiet
                     virtual text at the end of each line while the step is
                     showing. A tour.nvim extension. See |tour-notes|.
+    stage           string, optional. Opens a stage titled this; the steps
+                    that follow are its parts, until the next `stage`. A
+                    tour.nvim extension. See |tour-stages|.
+
+                                                                 *tour-stages*
+A stage is one concept told across several short steps -- its parts -- each
+anchored to the line that proves it, possibly in different files. While one
+part shows its full card, titled `Stage 2/5 -- The wire shape · 3/4`, the
+stage's other parts anchored in the same file collapse to one quiet line each
+at their anchors (the trail, highlight group `TourTrail`), and the card
+carries a stage map -- one dot per part with its filename, the current one
+distinct (`TourMap`, `TourMapCurrent`) -- so a stage that spans files never
+springs the journey on you.
+
+`L`/`H` walk parts and roll across stage boundaries; `J`/`K` jump a stage at
+a time. With focus on (|tour-dim|), the union of the stage's part scopes
+stays lit rather than the current part's alone.
+
+VS Code ignores the field, so the tour stays CodeTour-compatible and plays
+there as ordinary steps. A tour with no `stage` fields plays exactly as
+before -- every step is its own stage, and `J`/`K` degrade to step
+navigation.
 
                                                                   *tour-notes*
 Each note is anchored like a `text` step -- quote the line verbatim, add
@@ -461,6 +495,8 @@ Calling setup() is optional. Defaults: >
       mappings = {
         next = { 'L', ']t' },
         prev = { 'H', '[t' },
+        stage_next = 'J',
+        stage_prev = 'K',
         dismiss = 'q',
         follow = '<CR>',
         open = 'gO',
@@ -587,6 +623,13 @@ TourVirtText        The one-line summary at the end of the anchored line.
                                                               *hl-TourNote*
 TourNote            A margin note at the end of the line it annotates
                     (|tour-notes|).
+                                                             *hl-TourTrail*
+TourTrail           A sibling part collapsed to one line at its anchor
+                    (|tour-stages|).
+                                                               *hl-TourMap*
+                                                        *hl-TourMapCurrent*
+TourMap             The stage map's dots and filenames inside the card; the
+TourMapCurrent      part you are on carries the accent.
                                                             *hl-TourBroken*
                                                           *hl-TourBrokenBg*
 TourBroken          A step whose anchor did not resolve, and the wash across
@@ -602,6 +645,8 @@ TourBrokenBg        its line.
     tour.start('api')     -- start .tours/api.tour
     tour.next()
     tour.prev()
+    tour.next_stage()
+    tour.prev_stage()
     tour.goto_step(3)
     tour.list()
     tour.stop()

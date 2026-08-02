@@ -159,6 +159,15 @@ function M.groups(p, style)
   -- unlike the summary it is content, not a reminder.
   groups.TourNote = { fg = p.muted, italic = true }
 
+  -- A trail line is a sibling part folded to one line: same not-code voice as
+  -- a margin note, and it must stay quieter than the full card beside it.
+  groups.TourTrail = { fg = p.muted, italic = true }
+
+  -- The stage map lives inside the card: visited and coming parts in the
+  -- footer's quiet colour, the part you are on in the accent.
+  groups.TourMap = on_card { fg = p.muted }
+  groups.TourMapCurrent = on_card { fg = p.accent, bold = true }
+
   -- A term the prose names, where it occurs in the code. A tint plus the
   -- underline, in the same accent family as the anchor highlight but one notch
   -- lighter: the token keeps its syntax colour, and the wash reads the way an

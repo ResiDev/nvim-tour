@@ -52,6 +52,7 @@ Requires Neovim 0.10+. No dependencies.
 | `:Tour` | Open the tour picker, newest first |
 | `:Tour {name}` | Start a named tour (tab-completes) |
 | `:TourNext` / `:TourPrev` | Move a step |
+| `:TourStageNext` / `:TourStagePrev` | Jump a stage at a time |
 | `:TourGoto {n}` | Jump to step `n` |
 | `:TourHere` | Go back to the step you are on |
 | `:TourList` | Pick any step of the active tour and jump to it |
@@ -67,6 +68,8 @@ While a tour is active:
 | --- | --- |
 | `L` or `]t` | next step |
 | `H` or `[t` | previous step |
+| `J` | next stage's first part |
+| `K` | this stage's first part, then the previous stage's |
 | `q` | dismiss the prose, without ending the tour |
 | `Enter` | follow a link in the current step |
 | `gO` | open the prose in a window you can enter |
@@ -77,8 +80,10 @@ These are set on start and **restored** on `:TourStop` — including Neovim's
 built-in `]t` / `[t` tag mappings, which are saved and put back rather than
 deleted. `L` and `H` shadow the cursor-to-bottom/top-of-screen motions while
 the tour plays — following a tour is reading, and h/l is already how a Vim
-hand says back and forward. `q` shadows macro recording for the duration of a
-tour; if any of these bother you, rebind or disable them (see Configuration).
+hand says back and forward. `J` and `K` shadow join and keywordprg the same
+way, moving a stage at a time the way `(` and `{` move. `q` shadows macro
+recording for the duration of a tour; if any of these bother you, rebind or
+disable them (see Configuration).
 
 The keys are printed along the bottom border of the prose, so you do not have to
 remember them. In a narrow window the hint drops its least essential entries
@@ -214,6 +219,7 @@ Per step:
 | `symbol` | a definition's name, resolved with Treesitter — a tour.nvim extension |
 | `selection` | `{"start": {"line", "character"}, "end": {…}}`, both 1-based |
 | `notes` | margin notes pinned to individual lines — a tour.nvim extension |
+| `stage` | opens a stage titled this; the steps after it are its parts — a tour.nvim extension |
 
 **Anchor resolution order: `text`, `pattern`, `symbol`, `selection.start`,
 `line`, then the top of the file.**
@@ -245,6 +251,39 @@ Unsupported CodeTour fields (`commands`, `shellCommands`, `view`, `nextTour`,
 `ref`) are ignored, not rejected: a tour written for VS Code still plays here.
 Steps anchored by `directory` or `uri` instead of `file` are reported as
 unsupported.
+
+### `stage` — one concept, told across several parts
+
+A step carrying `"stage": "How one domain answers another"` opens a **stage**;
+the steps that follow are its **parts**, until the next step with a `stage`
+field. A stage makes one point — its parts are short (a sentence or three),
+each anchored to the line that proves it, and they may span files.
+
+```json
+{ "stage": "The wire shape", "file": "query.ts", "text": "return row.deck", "description": "…" },
+{ "file": "query.ts", "text": "aggregate: {", "description": "…" },
+{ "file": "types.ts", "text": "interface DeckTile", "description": "…" }
+```
+
+Playing a staged tour:
+
+- The card is titled by chapter — `Stage 2/5 — The wire shape · 3/4` — and
+  carries a **stage map**: one dot per part with its filename
+  (`● query.ts  ◉ types.ts`), so a stage that spans files never springs the
+  journey on you.
+- `L`/`H` walk the parts and roll straight across stage boundaries; `J`/`K`
+  move a stage at a time.
+- The stage's other parts anchored in the same file show as a **trail**:
+  each collapses to one quiet line at its anchor — first sentence, markdown
+  stripped — so the stage's shape is visible in the code and `L` visibly
+  walks it.
+- With focus on (`gz`), the union of the stage's part scopes stays lit: the
+  stage, not the part, is the thing being read.
+
+VS Code ignores the field and plays the parts as ordinary steps, so the file
+stays CodeTour-compatible. A tour with no `stage` fields plays exactly as it
+always did — every step is its own stage, and `J`/`K` degrade to step
+navigation.
 
 ### `text` — quoting the line instead of describing it
 
@@ -534,6 +573,8 @@ require('tour').setup {
   mappings = {
     next = { 'L', ']t' }, -- one key or a list of keys, per action
     prev = { 'H', '[t' },
+    stage_next = 'J', -- jump to the next stage's first part
+    stage_prev = 'K', -- back to this stage's first part, then the previous stage's
     dismiss = 'q',
     follow = '<CR>', -- follow a link without leaving your code
     open = 'gO',     -- open the prose in a window you can enter
@@ -577,7 +618,8 @@ Every group is still `default`-linked, so defining any of them yourself wins:
 `TourFloat`, `TourFloatBorder`, `TourRail`, `TourTitle`, `TourFooter`,
 `TourBold`, `TourItalic`, `TourCode`, `TourLink`, `TourHighlight`,
 `TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`,
-`TourDim`, `TourTerm`, `TourDrift1`–`TourDrift4`.
+`TourDim`, `TourTerm`, `TourTrail`, `TourMap`, `TourMapCurrent`,
+`TourDrift1`–`TourDrift4`.
 
 `TourDrift1`–`4` are the drift ramp, worst to best. They are mixed from your
 colorscheme's `DiagnosticError`, `DiagnosticWarn` and `DiagnosticOk` so the scale

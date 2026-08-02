@@ -58,7 +58,7 @@ end
 
 -- Neovim 0.11+ ships default `]t` / `[t` mappings. Snapshot whatever is there
 -- so we can prove the tour hands the keys back exactly as it found them.
-local MAPPED_KEYS = { ']t', '[t', 'q', 'L', 'H' }
+local MAPPED_KEYS = { ']t', '[t', 'q', 'L', 'H', 'J', 'K' }
 local maps_before = {}
 for _, lhs in ipairs(MAPPED_KEYS) do
   maps_before[lhs] = vim.fn.maparg(lhs, 'n', false, true)
@@ -424,6 +424,100 @@ end
 if vim.fn.winsaveview().topfill == 0 then
   fail 'a step on line 1 left its block scrolled out of view (topfill is 0)'
 end
+tour.stop()
+
+-- A staged tour: one concept told across parts, `stage` fields grouping the
+-- flat CodeTour steps into chapters.
+vim.fn.writefile({
+  vim.json.encode {
+    title = 'Staged tour',
+    steps = {
+      {
+        stage = 'The reduce',
+        file = 'src/stats.lua',
+        text = 'function M.compute(decks)',
+        description = 'Where the totals are made.',
+      },
+      { file = 'src/stats.lua', text = '  return totals', description = 'Still raw on the way out.' },
+      { file = 'src/helper.lua', text = 'function H.reduce(t) end', description = 'The worker itself.' },
+      { stage = 'The export', file = 'src/stats.lua', line = 8, description = 'One module, one table.' },
+    },
+  },
+}, repo .. '/.tours/staged.tour')
+tour.start 'staged'
+
+-- `inline_block` grabs the first virt_lines mark, which in a staged tour may
+-- be a one-line trail mark; the card is the one with several rows.
+local function staged_block()
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, { details = true })) do
+    if m[4] and m[4].virt_lines and #m[4].virt_lines > 1 then
+      return m
+    end
+  end
+end
+
+local staged_mark = staged_block()
+if not staged_mark then
+  fail 'staged tour rendered no prose block'
+end
+local staged_text = block_text(staged_mark)
+if not staged_text:find('Stage 1/2', 1, true) or not staged_text:find('1/3', 1, true) then
+  fail('staged card is not titled by chapter: ' .. vim.split(staged_text, '\n')[1])
+end
+-- The stage map: dots for the parts, the current one distinct, filenames along.
+if not staged_text:find('◉', 1, true) or not staged_text:find('helper.lua', 1, true) then
+  fail 'staged card carries no stage map'
+end
+-- The trail: the same-file sibling part collapses to one quiet line at its anchor.
+local trail_row
+for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, { details = true })) do
+  if m[4] and m[4].virt_lines and #m[4].virt_lines == 1 then
+    local chunk = m[4].virt_lines[1][1]
+    if chunk and chunk[2] == 'TourTrail' and chunk[1]:find('Still raw', 1, true) then
+      trail_row = m[2]
+    end
+  end
+end
+if not trail_row then
+  fail "the stage's same-file sibling left no collapsed trail line"
+end
+-- Dimming lights the whole stage: neither same-file part's anchor line -- the
+-- current one's, nor the trail sibling's -- may sit inside a dim wash.
+local lit_lines = { session.current().loc.line, trail_row + 1 }
+for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, render.ns, 0, -1, { details = true })) do
+  if m[4] and m[4].hl_group == 'TourDim' then
+    for _, lnum in ipairs(lit_lines) do
+      -- The wash covers lines m[2]+1 .. end_row, both 1-based.
+      if lnum > m[2] and lnum <= m[4].end_row then
+        fail(string.format('dim covered part anchor line %d (wash %d-%d)', lnum, m[2] + 1, m[4].end_row))
+      end
+    end
+  end
+end
+
+-- `L` walks the parts; the counter moves, the stage holds.
+vim.api.nvim_feedkeys('L', 'x', false)
+assert_eq(session.current().index, 2, 'L moved to part 2')
+staged_text = block_text(staged_block())
+if not staged_text:find('2/3', 1, true) then
+  fail 'part counter did not advance with L'
+end
+
+-- `J` turns the chapter; `K` from a stage opening goes to the previous stage.
+vim.api.nvim_feedkeys('J', 'x', false)
+assert_eq(session.current().index, 4, 'J jumped to the next stage')
+staged_text = block_text(staged_block())
+if not staged_text:find('Stage 2/2', 1, true) then
+  fail 'J did not land on the next stage'
+end
+vim.api.nvim_feedkeys('K', 'x', false)
+assert_eq(session.current().index, 1, 'K went back to the previous stage')
+-- From inside a stage, `K` first returns to its opening part.
+vim.api.nvim_feedkeys('LL', 'x', false)
+assert_eq(session.current().index, 3, 'LL reached part 3')
+vim.api.nvim_feedkeys('K', 'x', false)
+assert_eq(session.current().index, 1, "K from mid-stage returned to the stage's opening part")
+
 tour.stop()
 
 -- Teardown must be total.

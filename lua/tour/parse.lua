@@ -27,11 +27,21 @@
 ---@field description string    markdown
 ---@field selection tour.Selection|nil
 ---@field notes tour.Note[]|nil margin notes scattered across the step's code
+---@field stage string|nil      opens a new stage titled this; parts follow
+---@field stage_index integer   derived: which stage this step belongs to
+---@field part integer          derived: 1-based position within its stage
+---
+---@class tour.Stage
+---@field title string|nil      nil for a legacy step promoted to its own stage
+---@field from integer          index of the stage's first step
+---@field to integer            index of its last
 ---
 ---@class tour.Tour
 ---@field title string
 ---@field description string|nil
 ---@field steps tour.Step[]
+---@field stages tour.Stage[]   derived: grouping of steps into stages
+---@field staged boolean        derived: whether any step carried a `stage` field
 ---@field name string|nil       basename of the .tour file, filled in by the loader
 ---@field path string|nil       absolute path, filled in by the loader
 
@@ -194,6 +204,14 @@ local function validate_step(raw, index)
     end
   end
 
+  -- A tour.nvim extension: the step opens a new stage -- one concept, told
+  -- across the parts (steps) that follow, until the next step carrying `stage`.
+  -- VS Code ignores the field and plays the parts as ordinary steps.
+  local stage = nilify(raw.stage)
+  if stage ~= nil and (type(stage) ~= 'string' or stage == '') then
+    return step_fail('`stage` must be a non-empty string (the stage title)')
+  end
+
   local selection
   local sel_raw = nilify(raw.selection)
   if sel_raw ~= nil then
@@ -221,8 +239,45 @@ local function validate_step(raw, index)
     description = description,
     selection = selection,
     notes = notes,
+    stage = stage,
     ignored = #ignored > 0 and ignored or nil,
   }
+end
+
+--- Group the steps into stages, in place.
+---
+--- A step carrying `stage` opens a group that runs until the next one; a step
+--- before any `stage` field is a stage of its own. A tour with no `stage`
+--- fields at all therefore degrades to one stage per step -- exactly the old
+--- model -- and `staged` records the difference so playback can keep the old
+--- step-numbered titles for it.
+---@param steps tour.Step[]
+---@return tour.Stage[] stages, boolean staged
+local function group_stages(steps)
+  local stages = {}
+  for i, step in ipairs(steps) do
+    local open = stages[#stages]
+    if step.stage ~= nil or not open then
+      stages[#stages + 1] = { title = step.stage, from = i, to = i }
+    elseif open.title == nil then
+      -- The open group is a promoted solo step; the next untitled step is its
+      -- own stage too, not a part of it.
+      stages[#stages + 1] = { title = nil, from = i, to = i }
+    else
+      open.to = i
+    end
+    local stage = stages[#stages]
+    step.stage_index = #stages
+    step.part = i - stage.from + 1
+  end
+  local staged = false
+  for _, stage in ipairs(stages) do
+    if stage.title ~= nil then
+      staged = true
+      break
+    end
+  end
+  return stages, staged
 end
 
 --- Validate an already-decoded tour table.
@@ -266,7 +321,8 @@ function M.validate(raw)
     steps[i] = step
   end
 
-  return { title = title, description = description, steps = steps }
+  local stages, staged = group_stages(steps)
+  return { title = title, description = description, steps = steps, stages = stages, staged = staged }
 end
 
 --- Decode and validate a `.tour` file's contents.

@@ -389,6 +389,7 @@ end
 ---@field title string
 ---@field body string
 ---@field footer string|[string, string][]|nil
+---@field map [string, string][]|nil  stage-map chunks, drawn as the last body row
 ---@field width integer   content width, excluding borders and padding
 ---@field indent string   leading whitespace, to sit under the anchored code
 ---@field border string
@@ -486,6 +487,22 @@ function M.build(opts)
       pad(line, width_of(indent) + width)
     end
     lines[#lines + 1] = line
+  end
+
+  -- The stage map, as one more body row: where this part sits in its stage's
+  -- journey, dots for parts and filenames for where they land.
+  if opts.map and #opts.map > 0 then
+    for _, row in ipairs { {}, vim.deepcopy(opts.map) } do
+      local line = vim.deepcopy(left)
+      vim.list_extend(line, row)
+      if right_edge then
+        pad(line, width_of(indent) + 2 + width)
+        line[#line + 1] = { ' ' .. vt, 'TourFloatBorder' }
+      elseif style ~= 'rail' then
+        pad(line, width_of(indent) + width)
+      end
+      lines[#lines + 1] = line
+    end
   end
 
   -- Bottom border, carrying the key hints.

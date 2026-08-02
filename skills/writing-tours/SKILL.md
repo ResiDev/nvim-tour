@@ -7,16 +7,36 @@ description: Write a playable code tour (.tours/*.tour, CodeTour format) instead
 
 When explaining how a flow works across several files, write a CodeTour file
 instead of prose full of `file.ts:48` references. The user plays it back inside
-their editor, step by step, with each step's explanation rendered next to the
-actual code. The tour player is tour.nvim (or VS Code's CodeTour); you are the
-author.
+their editor with each explanation rendered next to the actual code. The tour
+player is tour.nvim (or VS Code's CodeTour); you are the author.
 
 Save the tour to `.tours/<kebab-case-name>.tour` at the repo root, then tell
 the user the command to play it: `:Tour <name>`.
 
+## Shape: stages of short parts
+
+A tour is a sequence of **stages**. A stage makes one point — one concept, one
+invariant, one decision — and is told through **parts**: steps of one to three
+sentences, each anchored to the exact line it is about, often across several
+files. The reader walks parts with `H`/`L` and jumps stages with `K`/`J`; while
+they are on one part, the stage's other parts show as collapsed one-liners at
+their anchors, so the stage reads as one explanation scattered through the code
+rather than one essay next to it.
+
+This shape exists to stop a failure mode: an explanation written as one long
+card is disconnected from the code — the reader gets a wall of prose beside a
+wall of code and must join them up themselves. Split the same explanation into
+parts and every sentence sits on the line that proves it.
+
+So: **do not write a paragraph and anchor it once. Write each sentence where
+it belongs.** If a description mentions three places, that is a stage with
+three parts, not one step with three mentions.
+
 ## Format
 
-JSON, CodeTour schema:
+JSON, CodeTour schema. A step carrying `stage` opens a stage; the steps after
+it are its parts, until the next `stage`. (VS Code ignores the field and plays
+the parts as ordinary steps — the file stays fully CodeTour-compatible.)
 
 ```json
 {
@@ -25,13 +45,25 @@ JSON, CodeTour schema:
   "description": "One sentence on what the tour establishes.",
   "steps": [
     {
-      "file": "path/relative/to/repo/root.ts",
-      "text": "the anchored line, copied exactly as it appears",
-      "line": 42,
-      "title": "Three or four words",
-      "description": "Markdown. What this changes about what the reader now knows.",
+      "stage": "How one domain answers another",
+      "file": "convex/decks/list.ts",
+      "text": "export const listDecks = query({",
+      "line": 12,
+      "description": "This is what the previous stage called. The whole handler is the model for how one domain answers another."
+    },
+    {
+      "file": "convex/decks/list.ts",
+      "text": "    return rows.map((row) => row.deck);",
+      "line": 48,
+      "description": "The query returns `row.deck`, never `row` — the internal counters have no route to the browser."
+    },
+    {
+      "file": "src/components/DeckTile.tsx",
+      "text": "export function DeckTile({ deck }: DeckTileProps) {",
+      "line": 9,
+      "description": "`deck` is five fields, chosen by what this tile draws.",
       "notes": [
-        { "text": "    return acc", "line": 47, "note": "raw counts, no division yet" }
+        { "text": "  const due = deck.dueCount;", "line": 14, "note": "already rolled up server-side" }
       ]
     }
   ]
@@ -41,51 +73,60 @@ JSON, CodeTour schema:
 Per step: `file` and `description` are required. Anchors, in resolution order:
 `text` (the line quoted verbatim), `pattern` (JS-flavoured regex), `symbol` (a
 definition's name, Treesitter-resolved), `selection` (1-based start/end
-positions), `line` (1-indexed). `title` is strongly recommended. `notes` is
-optional: short remarks pinned to individual lines, rendered at the end of
-those lines while the step shows.
+positions), `line` (1-indexed). `notes` is optional: short remarks pinned to
+individual lines, rendered at the end of those lines while the step shows.
 
 ## Rules
 
-- **Order the steps as an argument, not as a file listing.** Each step should
-  be where it is because the previous one made it the next question. If the
-  steps could be reordered without loss, the tour has no thread and should be
-  prose instead.
-- **Each `description` says what changed in the reader's understanding**, not
+- **One stage, one point.** The stage title names the point ("How one domain
+  answers another", "The wire shape"); its parts are the walk that proves it.
+  If you cannot title a stage in a few words, it is two stages.
+- **Parts are one to three sentences.** A part longer than that is hiding a
+  second part — find the line the extra sentences are really about and anchor
+  them there. Parts may (and often should) cross files: the stage is the
+  thread that makes the jumps make sense.
+- **The opening part carries the stage's framing.** Its first sentence orients
+  ("This is what the previous stage called…"); there is no separate intro
+  object. `K` lands here, so it must stand on its own.
+- **Order the stages as an argument, not as a file listing.** Each stage
+  should be where it is because the previous one made it the next question.
+  Parts within a stage follow the point's own logic — definition before use,
+  cause before effect.
+- **Each description says what changed in the reader's understanding**, not
   what the code on screen says. They can read the function. Say why it matters
-  here, what it implies about the step before, or what to watch for in the
-  step after. If a description would survive being pasted under a different
-  step, rewrite it.
+  here, what it implies about the part before, or what to watch for in the
+  part after. If a description would survive being pasted under a different
+  anchor, rewrite it.
 - **Anchor with `text`: copy the line, do not describe it.** Give the line
   exactly as it appears in the file, leading whitespace and all, plus its
   `line` number. Copying cannot go wrong; escaping a regex can. It also
   survives the line being edited later, where a regex would simply stop
   matching.
-- **One line per `text`.** If the step is about a block, quote its most
+- **One line per `text`.** If the part is about a block, quote its most
   distinctive single line — usually the head.
 - **`line` disambiguates, it does not rescue.** When the same text appears
   more than once, the occurrence nearest `line` wins. If the text is gone the
   step breaks; it never silently lands on `line` instead.
-- **`symbol` is the alternative when a step is about a definition** that you
+- **`symbol` is the alternative when a part is about a definition** that you
   expect to move wholesale: `"symbol": "M.start"` finds it wherever it went
   (it matches a definition named `M.start` or `start`). `pattern` still works
   and is what VS Code understands, but prefer `text` — escaping is the thing
   most likely to go wrong. If you do write a `pattern`: JS regex flavour, first
   match from the top wins, and lookarounds/backreferences are refused.
 - **Put the mechanics in `notes`, the narrative in `description`.** When a
-  step's block has lines that each deserve a remark, pin them in place with
+  part's block has lines that each deserve a remark, pin them in place with
   `notes` — each one anchored like a step: quote the line verbatim in `text`,
-  give `line` as a tie-break, keep `note` to one short clause. The description
-  then says why the block matters instead of walking it line by line; the
-  reader sees each remark next to the line it is about. Dead notes fail
-  verification like dead anchors.
+  give `line` as a tie-break, keep `note` to one short clause. A note is for a
+  line worth a clause; a line worth a sentence is the anchor of the next part.
+  Dead notes fail verification like dead anchors.
 - **Link related places** in a description with `[label](path/to/file.ts)`,
   `[label](path/to/file.ts:42)`, `[label](path/to/file.ts#pattern)`, or
   `[label](#4)` to point at another step. The label is what shows; the target
   is followable, and dead links fail verification like dead anchors do.
-- Give every step a `title`; it is what shows in the step list and in the
-  virtual text left behind after the prose is dismissed.
-- 5–12 steps. Longer than that and it is a document, not a tour.
+- `title` on a part is optional — the stage titles the card. Give solo steps
+  (outside any stage) a `title`; it is what shows in the step list.
+- 3–7 stages of 1–5 parts each. Longer than that and it is a document, not a
+  tour.
 
 ## Verify — the tour is not done until this passes
 

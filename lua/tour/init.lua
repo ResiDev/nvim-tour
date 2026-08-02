@@ -24,6 +24,12 @@ M.config = {
     --- bracket-family spelling.
     next = { 'L', ']t' },
     prev = { 'H', '[t' },
+    --- A stage at a time: `J` to the next stage's opening part; `K` back to
+    --- this stage's opening part, then the previous stage's -- the way `(`
+    --- and `{` move. Join and keywordprg are shadowed only while the tour
+    --- plays, like `L`/`H`'s screen motions.
+    stage_next = 'J',
+    stage_prev = 'K',
     dismiss = 'q',
     --- Follow a link in the step's prose, without leaving your code.
     follow = '<CR>',
@@ -141,6 +147,14 @@ end
 
 function M.prev()
   require('tour.session').prev()
+end
+
+function M.next_stage()
+  require('tour.session').next_stage()
+end
+
+function M.prev_stage()
+  require('tour.session').prev_stage()
 end
 
 ---@param n integer

@@ -22,6 +22,14 @@ vim.api.nvim_create_user_command('TourPrev', function()
   require('tour').prev()
 end, { desc = 'Previous tour step' })
 
+vim.api.nvim_create_user_command('TourStageNext', function()
+  require('tour').next_stage()
+end, { desc = "Jump to the next stage's first part" })
+
+vim.api.nvim_create_user_command('TourStagePrev', function()
+  require('tour').prev_stage()
+end, { desc = "Jump back to this stage's first part, then the previous stage's" })
+
 vim.api.nvim_create_user_command('TourGoto', function(opts)
   local n = tonumber(opts.args)
   if not n then

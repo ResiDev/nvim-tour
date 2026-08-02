@@ -35,6 +35,7 @@ function M.clear(bufnr)
     M.forget_dim(bufnr)
     M.forget_terms(bufnr)
     M.forget_notes(bufnr)
+    M.forget_trail(bufnr)
   end
 end
 
@@ -337,6 +338,7 @@ end
 local FOOTER_HINTS = {
   { 'next', 'next', 1 },
   { 'prev', 'prev', 1 },
+  { 'stage_next', 'stage', 7 },
   { 'follow', 'link', 5 },
   { 'open', 'open', 6 },
   { 'dim', 'focus', 4 },
@@ -403,6 +405,53 @@ function M.footer(max_width)
     table.remove(shown, at)
   end
   return nil
+end
+
+--- The stage map as `{text, highlight}` chunks: one dot per part of the
+--- current stage, filenames under the dots' feet -- `● query.ts  ◉ types.ts`
+--- -- so a stage that spans files never springs the journey on you. Falls back
+--- to bare dots when the filenames do not fit, and to nothing when even those
+--- do not.
+---@param map { file: string, current: boolean }[]
+---@param max_width integer
+---@return [string, string][]|nil
+function M.stage_map(map, max_width)
+  local function chunks_of(with_names)
+    local out = {}
+    for i, part in ipairs(map) do
+      local text = (i > 1 and '  ' or '') .. (part.current and '◉' or '●')
+      if with_names then
+        text = text .. ' ' .. part.file
+      end
+      out[#out + 1] = { text, part.current and 'TourMapCurrent' or 'TourMap' }
+    end
+    return out
+  end
+  local function fits(chunks)
+    local w = 0
+    for _, chunk in ipairs(chunks) do
+      w = w + vim.fn.strdisplaywidth(chunk[1])
+    end
+    return w <= max_width
+  end
+  local full = chunks_of(true)
+  if fits(full) then
+    return full
+  end
+  local dots = chunks_of(false)
+  return fits(dots) and dots or nil
+end
+
+--- The stage map flattened to plain text, for the float's markdown body.
+---@param map { file: string, current: boolean }[]
+---@return string
+function M.stage_map_text(map)
+  local chunks = M.stage_map(map, math.huge) or {}
+  local parts = {}
+  for _, chunk in ipairs(chunks) do
+    parts[#parts + 1] = chunk[1]
+  end
+  return table.concat(parts)
 end
 
 --- The footer flattened to plain text, for anything that cannot take chunks.
@@ -487,6 +536,7 @@ end
 ---@field code_win integer
 ---@field loc tour.Location
 ---@field broken string|nil
+---@field map { file: string, current: boolean }[]|nil  the stage's parts, one entry each
 
 --- Show the step's prose next to (never on top of) the code.
 ---@param opts tour.FloatOpts
@@ -511,6 +561,10 @@ function M.open_float(opts)
       '',
       body,
     }, '\n')
+  end
+
+  if opts.map then
+    body = body .. '\n\n' .. M.stage_map_text(opts.map)
   end
 
   local lines = M.wrap(body, width)
@@ -843,6 +897,7 @@ local function open_inline(opts)
     title = opts.title,
     body = body,
     footer = M.footer(width),
+    map = opts.map and M.stage_map(opts.map, width) or nil,
     width = width,
     indent = string.rep(' ', indent_w),
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
@@ -972,19 +1027,40 @@ function M.forget_dim(bufnr)
   end
 end
 
---- Dim every line outside `from..to` (1-indexed, inclusive).
+--- Dim every line outside `ranges` (each `{from, to}`, 1-indexed, inclusive).
 ---
---- One fg-only highlight over two ranges, at a priority above Treesitter and
---- semantic tokens, so the surrounding code drops to a single quiet colour and
---- the scope reads as the only thing lit. fg-only, because painting a
---- background over most of the buffer is a wall, not a wash.
+--- Several ranges rather than one because a stage's parts each bring a scope,
+--- and the stage -- not the part -- is the thing being read: all of them stay
+--- lit, and only the code between and around them drops back.
+---
+--- Fg-only highlights at a priority above Treesitter and semantic tokens, so
+--- the surrounding code falls to a single quiet colour and the lit ranges read
+--- as the only thing at full colour. Fg-only, because painting a background
+--- over most of the buffer is a wall, not a wash.
 ---@param bufnr integer
----@param from integer
----@param to integer
-function M.apply_dim(bufnr, from, to)
+---@param ranges [integer, integer][]
+function M.apply_dim(bufnr, ranges)
   M.clear_dim()
   local last = vim.api.nvim_buf_line_count(bufnr)
   dim.buf = bufnr
+
+  -- Sort and merge, so overlapping scopes cannot dim each other's insides.
+  local lit = {}
+  for _, r in ipairs(ranges) do
+    lit[#lit + 1] = { math.max(1, r[1]), math.min(r[2], last) }
+  end
+  table.sort(lit, function(a, b)
+    return a[1] < b[1]
+  end)
+  local merged = {}
+  for _, r in ipairs(lit) do
+    local open = merged[#merged]
+    if open and r[1] <= open[2] + 1 then
+      open[2] = math.max(open[2], r[2])
+    else
+      merged[#merged + 1] = r
+    end
+  end
 
   local function wash(start_row, end_row)
     -- end_col 0 on the row *after* the region: full lines, nothing partial.
@@ -1000,11 +1076,15 @@ function M.apply_dim(bufnr, from, to)
     end
   end
 
-  if from > 1 then
-    wash(0, math.min(from - 1, last))
+  local at = 1 -- first still-undimmed line
+  for _, r in ipairs(merged) do
+    if r[1] > at then
+      wash(at - 1, r[1] - 1)
+    end
+    at = r[2] + 1
   end
-  if to < last then
-    wash(to, last)
+  if at <= last then
+    wash(at - 1, last)
   end
 end
 
@@ -1102,6 +1182,85 @@ function M.apply_notes(bufnr, items)
 end
 
 ----------------------------------------------------------------------
+-- The trail (stages)
+----------------------------------------------------------------------
+
+-- The current stage's other parts, collapsed to one quiet line each at their
+-- anchors. The full card is where you are; the trail is where the stage has
+-- been and where it is going, scattered through the code it is about.
+---@type { buf: integer?, ids: integer[] }
+local trail = { ids = {} }
+
+function M.clear_trail()
+  if trail.buf and vim.api.nvim_buf_is_valid(trail.buf) then
+    for _, id in ipairs(trail.ids) do
+      pcall(vim.api.nvim_buf_del_extmark, trail.buf, M.ns, id)
+    end
+  end
+  trail = { ids = {} }
+end
+
+--- Drop the bookkeeping when the namespace has been cleared out from under it.
+function M.forget_trail(bufnr)
+  if trail.buf == bufnr then
+    trail = { ids = {} }
+  end
+end
+
+--- A part's prose collapsed to one line: its first sentence, markdown stripped.
+---@param body string
+---@return string
+function M.trail_text(body)
+  local first
+  for _, line in ipairs(vim.split(body, '\n', { plain = true })) do
+    if not line:match '^%s*$' then
+      first = line
+      break
+    end
+  end
+  if not first then
+    return ''
+  end
+  first = require('tour.inline').strip_links(first)
+  first = first:gsub('[`*_]', ''):gsub('^#+%s*', ''):gsub('^>%s*', '')
+  first = vim.trim(first:gsub('%s+', ' '))
+  -- The first sentence, when one ends early enough to be worth cutting at.
+  local sentence = first:match '^(.-%.)%s'
+  if sentence and #sentence >= 20 then
+    first = sentence
+  end
+  if vim.fn.strdisplaywidth(first) > 72 then
+    first = vim.fn.strcharpart(first, 0, 71) .. '…'
+  end
+  return first
+end
+
+--- Collapse each sibling part to a single line above its anchor.
+---@param bufnr integer
+---@param items { line: integer, text: string }[]  `text` is the part's full prose
+function M.apply_trail(bufnr, items)
+  M.clear_trail()
+  if #items == 0 then
+    return
+  end
+  trail.buf = bufnr
+  local last = vim.api.nvim_buf_line_count(bufnr)
+  for _, item in ipairs(items) do
+    local row = math.min(item.line, last) - 1
+    local indent = (vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ''):match '^%s*' or ''
+    local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, row, 0, {
+      virt_lines = { { { indent .. '▸ ' .. M.trail_text(item.text), 'TourTrail' } } },
+      virt_lines_above = row > 0,
+      priority = 110,
+      strict = false,
+    })
+    if ok then
+      trail.ids[#trail.ids + 1] = id
+    end
+  end
+end
+
+----------------------------------------------------------------------
 -- Mode dispatch
 ----------------------------------------------------------------------
 
@@ -1125,6 +1284,7 @@ function M.dismiss()
   M.clear_dim()
   M.clear_terms()
   M.clear_notes()
+  M.clear_trail()
 end
 
 function M.is_open()
