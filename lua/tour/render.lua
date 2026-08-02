@@ -853,13 +853,9 @@ local function open_inline(opts)
 
   -- Above the anchor's first line, or below its last: either way the block hangs
   -- off the end of the anchored range rather than through the middle of it.
-  --
-  -- Line 1 is the exception. Virtual lines above a line are drawn in the rows
-  -- before it, and above the first line of the buffer there are none -- Neovim
-  -- drops them silently, so the step would arrive with no prose at all. There is
-  -- also nothing above line 1 to be split, which is the whole reason for
-  -- preferring that side.
-  local above = cfg.inline_side ~= 'below' and opts.loc.line > 1
+  -- Line 1 included: virtual lines above the first buffer line render since
+  -- Neovim 0.11, they just start hidden until `topfill` scrolls them in.
+  local above = cfg.inline_side ~= 'below'
   local anchor_line = above and opts.loc.line or opts.loc.end_line
   local row = math.min(anchor_line, vim.api.nvim_buf_line_count(bufnr)) - 1
   local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, row, 0, {
@@ -901,7 +897,13 @@ local function open_inline(opts)
       if above then
         top = math.min(top, opts.loc.line - 1)
       end
-      vim.fn.winrestview { topline = math.max(1, top) }
+      -- A block above line 1 sits before the topline itself; those rows only
+      -- appear as filler, scrolled in via `topfill`.
+      local topfill = 0
+      if above and opts.loc.line == 1 then
+        topfill = math.min(rows, win_height - 1)
+      end
+      vim.fn.winrestview { topline = math.max(1, top), topfill = topfill }
     end)
   end
 end

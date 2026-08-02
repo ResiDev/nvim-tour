@@ -404,10 +404,9 @@ for _, position in ipairs { 'far', 'beside', 'cursor' } do
 end
 require('tour').config.ui.position = 'inline'
 
--- A step anchored to line 1 has to flip back below the anchor. Virtual lines
--- above a line are drawn in the rows *before* it, and the first line of the
--- buffer has none -- Neovim drops them without complaint, so the step would
--- arrive with no prose at all.
+-- A step anchored to line 1 stays above the anchor like any other. Virtual
+-- lines above the first buffer line render since Neovim 0.11 -- they start
+-- hidden, so the view must be scrolled into them via `topfill`.
 vim.fn.writefile({
   vim.json.encode {
     title = 'Top of file',
@@ -419,8 +418,11 @@ local top_mark = inline_block()
 if not top_mark then
   fail 'a step anchored to line 1 rendered no prose block'
 end
-if top_mark[4].virt_lines_above then
-  fail 'a step on line 1 kept its block above the anchor, where Neovim will not draw it'
+if not top_mark[4].virt_lines_above then
+  fail 'a step on line 1 flipped its block below the anchor instead of staying above'
+end
+if vim.fn.winsaveview().topfill == 0 then
+  fail 'a step on line 1 left its block scrolled out of view (topfill is 0)'
 end
 tour.stop()
 
