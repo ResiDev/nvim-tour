@@ -112,6 +112,8 @@ These exist only while a tour is active and are restored on |:TourStop|.
     g.      go back to the step you are on
     gz      toggle focus: dimming of the code outside the step's scope
             (|tour-dim|)
+    g?      show every live tour key in a small float; `g?`, `q` or <Esc>
+            closes it
 
 Neovim's built-in `]t` and `[t` (tag navigation) are saved when a tour starts
 and put back when it stops, not merely deleted. `L` and `H` shadow the
@@ -123,10 +125,12 @@ and `K` shadow |J| and |K| the same way, moving a stage at a time the way
 Note that `q` shadows macro recording for the duration of a tour. Rebind or
 disable any of these with `mappings` if they bother you (|tour-config|).
 
-The active mappings are printed along the bottom border of the prose, so the
-controls do not have to be memorised. Disabling a mapping removes it from the
-hint; an action with several keys shows its first. The `focus` hint carries a
-`✓` while dimming is on.
+The bottom border of the prose teaches only the essentials -- next, prev,
+focus, `g? keys`, close -- and `g?` opens the full list: every live mapping,
+all keys of each action. Disabling a mapping removes it from both. The
+`focus` entry carries a `✓` while dimming is on. In a narrow card the border
+drops its least essential hints rather than overflowing; moving a step and
+the way to `g?` are the last to go.
 
 ==============================================================================
 WHERE THE PROSE GOES                                        *tour-placement*
@@ -502,6 +506,7 @@ Calling setup() is optional. Defaults: >
         open = 'gO',
         here = 'g.',
         dim = 'gz',
+        help = 'g?',
       },
       ui = {
         width = 64,

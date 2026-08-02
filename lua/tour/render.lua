@@ -335,14 +335,14 @@ end
 -- narrow to hold the whole hint. Moving a step and closing the prose are what
 -- you cannot guess; `focus` outlives the `link`/`open` conveniences because it
 -- is the only place the state of the dimming toggle is shown.
+-- Only the essentials: moving, the stateful focus toggle, the way out, and
+-- `keys`, which teaches everything else. The rest of the mappings live in the
+-- `g?` overlay rather than crowding every card's border.
 local FOOTER_HINTS = {
   { 'next', 'next', 1 },
   { 'prev', 'prev', 1 },
-  { 'stage_next', 'stage', 7 },
-  { 'follow', 'link', 5 },
-  { 'open', 'open', 6 },
-  { 'dim', 'focus', 4 },
-  { 'here', 'here', 3 },
+  { 'dim', 'focus', 3 },
+  { 'help', 'keys', 2 },
   { 'dismiss', 'close', 2 },
 }
 
@@ -405,6 +405,121 @@ function M.footer(max_width)
     table.remove(shown, at)
   end
   return nil
+end
+
+-- Every action in display order, with the words the `g?` overlay teaches it
+-- by. The footer's one-word labels are separate (FOOTER_HINTS): a border has
+-- no room for sentences, an overlay has no need to abbreviate.
+local KEY_HELP = {
+  { 'next', 'next part' },
+  { 'prev', 'previous part' },
+  { 'stage_next', 'next stage' },
+  { 'stage_prev', 'start of stage, then previous stage' },
+  { 'follow', 'follow a link in the prose' },
+  { 'open', 'open the prose in a window you can enter' },
+  { 'here', 'go back to the step you are on' },
+  { 'dim', 'toggle focus (dimming)' },
+  { 'help', 'these keys' },
+  { 'dismiss', 'dismiss the prose' },
+}
+
+--- The `g?` overlay's lines: every live mapping, all of an action's keys, the
+--- key column padded flush. Pure, for the tests; `show_keys` draws it.
+---@return string[] lines, integer key_width
+function M.keys_lines()
+  local maps = config().mappings
+  local rows, key_width = {}, 0
+  for _, entry in ipairs(KEY_HELP) do
+    local lhs = maps[entry[1]]
+    if lhs and lhs ~= '' then
+      local keys = {}
+      for _, key in ipairs(type(lhs) == 'table' and lhs or { lhs }) do
+        keys[#keys + 1] = M.key_label(key)
+      end
+      local label = entry[2]
+      if entry[1] == 'dim' and require('tour.session').focus_active() then
+        label = label .. ' ✓'
+      end
+      rows[#rows + 1] = { keys = table.concat(keys, '  '), label = label }
+      key_width = math.max(key_width, vim.fn.strdisplaywidth(rows[#rows].keys))
+    end
+  end
+  local lines = {}
+  for _, row in ipairs(rows) do
+    local pad = string.rep(' ', key_width - vim.fn.strdisplaywidth(row.keys))
+    lines[#lines + 1] = ' ' .. row.keys .. pad .. '  ' .. row.label .. ' '
+  end
+  return lines, key_width
+end
+
+-- The keys overlay's window, so closing and the WinEnter autocmd can both
+-- recognise it.
+local keys_win
+
+--- The overlay's window handle, if it is open.
+function M.keys_win_open()
+  return keys_win ~= nil and vim.api.nvim_win_is_valid(keys_win) and keys_win or nil
+end
+
+--- Show every live tour key in a small float by the cursor. The one surface
+--- that takes focus on purpose: it exists only while being read, and any of
+--- `q`, `<Esc>` or the help key itself puts you back where you were.
+function M.show_keys()
+  local open = M.keys_win_open()
+  if open then
+    pcall(vim.api.nvim_win_close, open, true)
+    return
+  end
+  local lines, key_width = M.keys_lines()
+  local width = 0
+  for _, line in ipairs(lines) do
+    width = math.max(width, vim.fn.strdisplaywidth(line))
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].bufhidden = 'wipe'
+  for i = 1, #lines do
+    pcall(vim.api.nvim_buf_set_extmark, buf, M.ns, i - 1, 0, {
+      end_row = i - 1,
+      end_col = 1 + key_width,
+      hl_group = 'TourFooterKey',
+    })
+  end
+
+  local cfg = config().ui
+  keys_win = vim.api.nvim_open_win(buf, true, {
+    relative = 'cursor',
+    row = 1,
+    col = 0,
+    width = width,
+    height = #lines,
+    style = 'minimal',
+    border = type(cfg.border) == 'string' and cfg.border or 'rounded',
+    title = ' Keys ',
+    title_pos = 'left',
+    zindex = 60,
+  })
+  vim.wo[keys_win].winhighlight = 'NormalFloat:TourFloat,FloatBorder:TourFloatBorder,FloatTitle:TourTitle'
+
+  local function close()
+    local win = M.keys_win_open()
+    if win then
+      pcall(vim.api.nvim_win_close, win, true)
+    end
+    keys_win = nil
+  end
+  local help_keys = config().mappings.help
+  local closers = { 'q', '<Esc>' }
+  for _, key in ipairs(type(help_keys) == 'table' and help_keys or { help_keys }) do
+    closers[#closers + 1] = key
+  end
+  for _, lhs in ipairs(closers) do
+    if lhs and lhs ~= '' then
+      vim.keymap.set('n', lhs, close, { buffer = buf, nowait = true, desc = 'tour: close the keys overlay' })
+    end
+  end
+  vim.api.nvim_create_autocmd('BufLeave', { buffer = buf, once = true, callback = close })
 end
 
 --- The stage map as `{text, highlight}` chunks: one dot per part of the
@@ -1285,6 +1400,10 @@ function M.dismiss()
   M.clear_terms()
   M.clear_notes()
   M.clear_trail()
+  local keys = M.keys_win_open()
+  if keys then
+    pcall(vim.api.nvim_win_close, keys, true)
+  end
 end
 
 function M.is_open()

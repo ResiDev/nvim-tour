@@ -338,13 +338,37 @@ if not drew then
   fail 'the block came back empty'
 end
 
--- The footer has to advertise the newer controls too, teaching the first key
--- of each action.
+-- The footer teaches the essentials and points at the overlay for the rest.
 local hints = require('tour.render').footer_text()
-for _, key in ipairs { 'L next', 'H prev', 'Enter', 'gO', 'q' } do
+for _, key in ipairs { 'L next', 'H prev', 'g? keys', 'q' } do
   if not hints:find(key, 1, true) then
     fail(string.format('footer does not mention %s (got %q)', key, hints))
   end
+end
+
+-- `g?` opens the keys overlay -- the one surface that takes focus -- listing
+-- everything the footer no longer carries; pressing it again closes it.
+local idx_before_keys = session.current().index
+vim.api.nvim_feedkeys('g?', 'x', false)
+local keys_win = render.keys_win_open()
+if not keys_win then
+  fail 'g? opened no keys overlay'
+end
+if vim.api.nvim_get_current_win() ~= keys_win then
+  fail 'the keys overlay did not take focus'
+end
+local keys_text = table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(keys_win), 0, -1, false), '\n')
+for _, want in ipairs { 'Enter', 'follow a link', 'gO', 'g.', 'gz' } do
+  if not keys_text:find(want, 1, true) then
+    fail(string.format('keys overlay does not mention %s', want))
+  end
+end
+vim.api.nvim_feedkeys('g?', 'x', false)
+if render.keys_win_open() then
+  fail 'g? did not close the keys overlay it opened'
+end
+if session.current().index ~= idx_before_keys then
+  fail 'closing the keys overlay disturbed the tour'
 end
 
 -- The focus toggle shows its state in the footer: `ui.dim` defaults to on, so

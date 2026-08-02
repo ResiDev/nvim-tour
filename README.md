@@ -75,6 +75,7 @@ While a tour is active:
 | `gO` | open the prose in a window you can enter |
 | `g.` | go back to the step you are on |
 | `gz` | toggle focus (dimming) for the rest of the tour |
+| `g?` | show every live tour key in a small float |
 
 These are set on start and **restored** on `:TourStop` — including Neovim's
 built-in `]t` / `[t` tag mappings, which are saved and put back rather than
@@ -85,10 +86,12 @@ way, moving a stage at a time the way `(` and `{` move. `q` shadows macro
 recording for the duration of a tour; if any of these bother you, rebind or
 disable them (see Configuration).
 
-The keys are printed along the bottom border of the prose, so you do not have to
-remember them. In a narrow window the hint drops its least essential entries
-rather than overflowing the border — moving a step and closing the prose are the
-last to go.
+The bottom border of the prose teaches only the essentials — `L next  H prev
+gz focus  g? keys  q close` — because a border has no room for everything.
+`g?` is the rest: a small float listing every live mapping, all keys of each
+action, closed again by `g?`, `q` or `Esc`. In a narrow window the border hint
+drops its least essential entries rather than overflowing — moving a step and
+the way to `g?` are the last to go.
 
 ### Getting back to the step
 
@@ -580,6 +583,7 @@ require('tour').setup {
     open = 'gO',     -- open the prose in a window you can enter
     here = 'g.',     -- go back to the step you are on
     dim = 'gz',      -- toggle focus (dimming) for the rest of the tour
+    help = 'g?',     -- show every live tour key in a small float
   },
   ui = {
     width = 64,          -- columns; a value <= 1 is a fraction of &columns

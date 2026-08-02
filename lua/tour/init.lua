@@ -46,6 +46,11 @@ M.config = {
     --- rest of the tour. `gz` because, like `g.`, it is a two-key `g` sequence
     --- Vim leaves alone. The footer's `focus` hint shows the current state.
     dim = 'gz',
+    --- Show every live tour key in a small float. `g?` shadows the rot13
+    --- operator only while the tour plays; it is also what Neovim's own UIs
+    --- (netrw, |gO|-style panels) train a hand to press for help. The footer
+    --- teaches only the essentials and points here for the rest.
+    help = 'g?',
   },
 
   --- Lowest similarity a `text` anchor may resolve at. Above it the step plays

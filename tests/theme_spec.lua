@@ -272,11 +272,15 @@ end)
 t.describe('render: footer hints', function()
   local render = require 'tour.render'
 
-  t.it('lists every live mapping when there is room', function()
+  t.it('teaches the essentials and points at `keys` for the rest', function()
     local footer = render.footer_text(80)
-    for _, want in ipairs { 'L next', 'H prev', 'g. here', 'q close' } do
+    for _, want in ipairs { 'L next', 'H prev', 'gz focus', 'g? keys', 'q close' } do
       truthy(footer:find(want, 1, true), 'missing ' .. want)
     end
+    -- The conveniences live in the overlay now, not on every card's border.
+    falsy(footer:find('link', 1, true))
+    falsy(footer:find('gO open', 1, true))
+    falsy(footer:find('g. here', 1, true))
   end)
 
   t.it('teaches the first key of an action that has several', function()
@@ -286,9 +290,8 @@ t.describe('render: footer hints', function()
   end)
 
   t.it('spells keycodes out rather than printing <CR>', function()
-    local footer = render.footer_text(80)
-    truthy(footer:find('Enter link', 1, true))
-    falsy(footer:find('<CR>', 1, true))
+    eq(render.key_label '<CR>', 'Enter')
+    falsy(render.footer_text(80):find('<CR>', 1, true))
   end)
 
   t.it('fits the width it is given, at every width', function()
@@ -305,24 +308,48 @@ t.describe('render: footer hints', function()
     end
   end)
 
-  t.it('keeps moving and closing longest, dropping conveniences first', function()
-    -- 44 columns has room for four hints; `link` and `open` are the expendable
-    -- ones, so they go before `here` and long before `next`/`prev`.
+  t.it('drops focus first in a narrow box, keeping the way to the overlay', function()
+    -- `g? keys` is the escape hatch that teaches everything else, so it must
+    -- outlive the stateful convenience.
     local footer = render.footer_text(44)
     truthy(footer:find('L next', 1, true))
-    truthy(footer:find('q close', 1, true))
-    falsy(footer:find('gO open', 1, true))
+    truthy(footer:find('g? keys', 1, true))
+    falsy(footer:find('gz focus', 1, true))
   end)
 
-  t.it('keeps the focus state over the link and open conveniences', function()
-    -- The footer is the only place the dimming toggle's state is shown, so it
-    -- must not be the first casualty of a narrow box.
-    local footer = render.footer_text(56)
-    truthy(footer:find('gz focus', 1, true))
-    falsy(footer:find('gO open', 1, true))
+  t.it('keeps the focus state when there is room for it', function()
+    truthy(render.footer_text(56):find('gz focus', 1, true))
   end)
 
   t.it('gives up entirely rather than overflowing a hopeless width', function()
     falsy(render.footer_text(4))
   end)
+end)
+
+t.describe('render: the g? keys overlay', function()
+  local render = require 'tour.render'
+
+  t.it('lists every live mapping, all keys of each, keycodes spelled out', function()
+    local lines = table.concat((render.keys_lines()), '\n')
+    for _, want in ipairs {
+      'L  ]t', -- both keys of an action, not just the first
+      'H  [t',
+      'J',
+      'K',
+      'Enter', -- <CR>, spelled for reading
+      'gO',
+      'g.',
+      'gz',
+      'g?',
+      'q',
+      'next part',
+      'next stage',
+      'follow a link',
+      'dismiss the prose',
+    } do
+      truthy(lines:find(want, 1, true), 'missing ' .. want)
+    end
+    falsy(lines:find('<CR>', 1, true))
+  end)
+
 end)

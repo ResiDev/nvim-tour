@@ -154,6 +154,7 @@ local function apply_mappings()
     open = M.open_prose,
     here = M.here,
     dim = M.toggle_dim,
+    help = render.show_keys,
   }
   for action, lhs in pairs(maps) do
     if actions[action] then
@@ -201,7 +202,7 @@ local function setup_autocmds()
           return
         end
         local cur = vim.api.nvim_get_current_win()
-        if cur ~= render.code_win() and cur ~= render.float_win() then
+        if cur ~= render.code_win() and cur ~= render.float_win() and cur ~= render.keys_win_open() then
           render.close_float()
         end
       end)
