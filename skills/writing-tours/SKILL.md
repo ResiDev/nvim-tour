@@ -81,13 +81,22 @@ individual lines, rendered at the end of those lines while the step shows.
 - **One stage, one point.** The stage title names the point ("How one domain
   answers another", "The wire shape"); its parts are the walk that proves it.
   If you cannot title a stage in a few words, it is two stages.
-- **Parts are one to three sentences.** A part longer than that is hiding a
-  second part — find the line the extra sentences are really about and anchor
-  them there. Parts may (and often should) cross files: the stage is the
-  thread that makes the jumps make sense.
-- **The opening part carries the stage's framing.** Its first sentence orients
-  ("This is what the previous stage called…"); there is no separate intro
-  object. `K` lands here, so it must stand on its own.
+- **Each part explains one locally coherent piece of the code that contributes
+  to the stage’s larger point.** Anchor it to the smallest code location that
+  demonstrates that piece, then explain concretely what it does, why it
+  matters, and how it connects to the stage. Prioritize clarity over brevity.
+  Split a part when the explanation moves to a different code location or a
+  distinct idea.
+- **The opening part carries the stage's framing.** `K` lands here, so it must
+  stand on its own. It may spend two or three sentences on context the code
+  can't show — what problem this piece solves, what the code is trying to do,
+  how it fits into the rest of the system — before making the stage's own
+  point. Every later part can then assume that vocabulary.
+- **The first stage orients the whole tour.** Anchor it on the flow's entry
+  point (for "how does X happen" tours) or the central data structure (for
+  "how does X fit together" tours). Its opening part carries the tour-level
+  context: what this subsystem is for and what the main actors are called.
+  Hand out names and the question, not answers — later stages do the walking.
 - **Order the stages as an argument, not as a file listing.** Each stage
   should be where it is because the previous one made it the next question.
   Parts within a stage follow the point's own logic — definition before use,
