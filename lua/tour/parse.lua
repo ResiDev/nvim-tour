@@ -28,6 +28,7 @@
 ---@field selection tour.Selection|nil
 ---@field notes tour.Note[]|nil margin notes scattered across the step's code
 ---@field stage string|nil      opens a new stage titled this; parts follow
+---@field diagram table|nil     a diagram drawn in the card, validated by `tour.diagram`
 ---@field stage_index integer   derived: which stage this step belongs to
 ---@field part integer          derived: 1-based position within its stage
 ---
@@ -212,6 +213,18 @@ local function validate_step(raw, index)
     return step_fail('`stage` must be a non-empty string (the stage title)')
   end
 
+  -- A tour.nvim extension: a diagram drawn inside the card, under the prose,
+  -- whose nodes are anchored to code the way steps are. VS Code ignores it.
+  local diagram
+  local diagram_raw = nilify(raw.diagram)
+  if diagram_raw ~= nil then
+    local derr
+    diagram, derr = require('tour.diagram').validate(diagram_raw)
+    if not diagram then
+      return step_fail('diagram: %s', derr)
+    end
+  end
+
   local selection
   local sel_raw = nilify(raw.selection)
   if sel_raw ~= nil then
@@ -240,6 +253,7 @@ local function validate_step(raw, index)
     selection = selection,
     notes = notes,
     stage = stage,
+    diagram = diagram,
     ignored = #ignored > 0 and ignored or nil,
   }
 end

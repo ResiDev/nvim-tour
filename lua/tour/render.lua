@@ -652,6 +652,7 @@ end
 ---@field loc tour.Location
 ---@field broken string|nil
 ---@field map { file: string, current: boolean }[]|nil  the stage's parts, one entry each
+---@field diagram (fun(max_width: integer): tour.DiagramRender)|nil  draws the step's diagram at a width
 
 --- Show the step's prose next to (never on top of) the code.
 ---@param opts tour.FloatOpts
@@ -682,7 +683,18 @@ function M.open_float(opts)
     body = body .. '\n\n' .. M.stage_map_text(opts.map)
   end
 
+  local drawn, dlines, dmarks
+  if opts.diagram then
+    drawn = opts.diagram(math.max(20, vim.o.columns - 8))
+    width = math.max(width, math.min(drawn.width, vim.o.columns - 4))
+  end
+
   local lines = M.wrap(body, width)
+  local diagram_from = #lines
+  if drawn then
+    dlines, dmarks = require('tour.inline').diagram_text(drawn, width)
+    vim.list_extend(lines, dlines)
+  end
   local max_height = math.floor((vim.o.lines - vim.o.cmdheight) * cfg.max_height)
   local height = math.max(1, math.min(#lines, max_height))
 
@@ -696,6 +708,9 @@ function M.open_float(opts)
   vim.bo[buf].modifiable = false
   vim.bo[buf].bufhidden = 'wipe'
   vim.bo[buf].filetype = 'markdown'
+  for _, m in ipairs(dmarks or {}) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, M.ns, diagram_from + m.row, m.from, { end_col = m.to, hl_group = m.hl })
+  end
 
   geo.style = 'minimal'
   geo.border = cfg.border
@@ -728,6 +743,7 @@ function M.open_float(opts)
     height = geo.height,
     title = opts.title,
     side = side,
+    diagram = drawn,
   }
 
   if cfg.position ~= 'cursor' then
@@ -757,11 +773,41 @@ end
 --- from, and `gf` out of. 'path' is set to the repo root so that repo-relative
 --- paths in the prose resolve.
 ---
----@param opts { title: string, body: string, root: string, on_follow: fun(target: string) }
+---@param opts { title: string, body: string, root: string, on_follow: fun(target: string), diagram: tour.DiagramRender|nil, on_node: fun(node: table)|nil }
 ---@return integer|nil win
 function M.open_prose_window(opts)
   local cfg = config().ui
   local lines = vim.split(opts.body, '\n', { plain = true })
+
+  -- The diagram as real text, so the cursor can land on a node. `spots` are
+  -- where each node sits in the buffer, for following and for Tab.
+  local drawn = opts.diagram
+  local spots = {}
+  local dmarks, dfrom = {}, #lines
+  if drawn and #drawn.rows > 0 then
+    local width = (M.block_geometry() or {}).width or math.max(drawn.width, cfg.width)
+    local dlines, marks, offset = require('tour.inline').diagram_text(drawn, math.max(width, drawn.width))
+    vim.list_extend(lines, dlines)
+    dmarks = marks
+    for _, h in ipairs(drawn.hits) do
+      spots[#spots + 1] = {
+        node = h.node,
+        top = dfrom + 1 + h.row, -- 0-indexed buffer row; +1 for the blank separator
+        height = h.height,
+        col = offset + h.col, -- display column
+        width = h.width,
+        -- Where Tab puts the cursor: on the label, not the border.
+        land_row = dfrom + 1 + h.row + math.floor(h.height / 2),
+        land_col = offset + h.col + (h.height > 1 and 2 or 0),
+      }
+    end
+    table.sort(spots, function(a, b)
+      if a.land_row ~= b.land_row then
+        return a.land_row < b.land_row
+      end
+      return a.land_col < b.land_col
+    end)
+  end
 
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -772,6 +818,9 @@ function M.open_prose_window(opts)
   pcall(function()
     vim.bo[buf].path = opts.root .. ',' .. opts.root .. '/**'
   end)
+  for _, m in ipairs(dmarks) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, M.ns, dfrom + m.row, m.from, { end_col = m.to, hl_group = m.hl })
+  end
 
   -- Land exactly on the inline block when there is one, so this reads as
   -- stepping *into* the prose rather than opening something else somewhere else.
@@ -798,7 +847,7 @@ function M.open_prose_window(opts)
     border = type(cfg.border) == 'string' and cfg.border or 'rounded',
     title = ' ' .. vim.trim(opts.title) .. ' ',
     title_pos = 'left',
-    footer = ' Enter / gf follow   q close ',
+    footer = #spots > 0 and ' Tab node   Enter / gf follow   q close ' or ' Enter / gf follow   q close ',
     footer_pos = 'right',
   })
   vim.wo[win].wrap = true
@@ -839,7 +888,29 @@ function M.open_prose_window(opts)
   -- Both `<CR>` and `gf` follow whatever is under the cursor. Plain `gf` is not
   -- enough on its own: on `[the parser](path.lua)` it grabs `<cfile>`, which is
   -- the word `the`, not the target.
+  --- The diagram node under the cursor, if it is on one.
+  local function spot_under_cursor()
+    local cursor = vim.api.nvim_win_get_cursor(win)
+    local row = cursor[1] - 1
+    local vcol = vim.api.nvim_win_call(win, function()
+      return vim.fn.virtcol '.' - 1
+    end)
+    for _, sp in ipairs(spots) do
+      if row >= sp.top and row < sp.top + sp.height and vcol >= sp.col and vcol < sp.col + sp.width then
+        return sp
+      end
+    end
+  end
+
   local function follow_under_cursor()
+    local spot = spot_under_cursor()
+    if spot then
+      if not require('tour.diagram').is_linked(spot.node) then
+        return vim.notify('[tour] this node is a label; it does not link anywhere', vim.log.levels.INFO)
+      end
+      close()
+      return opts.on_node(spot.node)
+    end
     local cursor = vim.api.nvim_win_get_cursor(win)
     local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ''
     local target = require('tour.inline').link_at(line, cursor[2])
@@ -865,6 +936,31 @@ function M.open_prose_window(opts)
       nowait = true,
       desc = 'tour: follow the link or path under the cursor',
     })
+  end
+
+  -- Tab / S-Tab walk the diagram's nodes in reading order, wrapping round.
+  if #spots > 0 then
+    local function jump(step)
+      local cur = spot_under_cursor()
+      local index = 0
+      for i, sp in ipairs(spots) do
+        if sp == cur then
+          index = i
+        end
+      end
+      if index == 0 and step < 0 then
+        index = 1
+      end
+      local sp = spots[((index - 1 + step) % #spots) + 1]
+      local byte = vim.fn.virtcol2col(win, sp.land_row + 1, sp.land_col + 1)
+      pcall(vim.api.nvim_win_set_cursor, win, { sp.land_row + 1, math.max(0, byte - 1) })
+    end
+    vim.keymap.set('n', '<Tab>', function()
+      jump(1)
+    end, { buffer = buf, nowait = true, desc = 'tour: next diagram node' })
+    vim.keymap.set('n', '<S-Tab>', function()
+      jump(-1)
+    end, { buffer = buf, nowait = true, desc = 'tour: previous diagram node' })
   end
 
   return win
@@ -1008,6 +1104,18 @@ local function open_inline(opts)
   end
   width = math.max(20, math.min(width, win_width - indent_w - 4))
 
+  -- A picture cannot be wrapped the way prose can, so the card widens to fit
+  -- it -- up to the whole window, giving up the indent before the picture.
+  local drawn
+  if opts.diagram then
+    local room = math.max(20, win_width - 4)
+    drawn = opts.diagram(room)
+    if drawn.width > width then
+      width = math.min(room, drawn.width)
+      indent_w = math.max(0, math.min(indent_w, win_width - 4 - width))
+    end
+  end
+
   local lines = require('tour.inline').build {
     title = opts.title,
     body = body,
@@ -1019,6 +1127,7 @@ local function open_inline(opts)
     style = cfg.style,
     highlight_code = cfg.highlight_code,
     drift = M.drift(opts.loc),
+    diagram = drawn,
   }
 
   -- Above the anchor's first line, or below its last: either way the block hangs
@@ -1044,6 +1153,7 @@ local function open_inline(opts)
       width = width,
       height = #lines - 2, -- body rows, excluding the two borders
       lines = lines,
+      diagram = drawn,
     }
     -- Make sure the whole block fits on screen. Centring the anchor is not
     -- enough on its own: a tall block runs off the bottom below the anchor, and
@@ -1408,6 +1518,17 @@ end
 
 function M.is_open()
   return M.float_is_open() or M.inline_is_open()
+end
+
+--- The diagram as the prose currently shows it, at the width it was drawn.
+---@return tour.DiagramRender|nil
+function M.current_diagram()
+  if M.inline_is_open() then
+    return block.diagram
+  end
+  if M.float_is_open() then
+    return float.diagram
+  end
 end
 
 --- The window the float is anchored to, if any.

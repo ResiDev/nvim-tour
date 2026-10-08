@@ -6,6 +6,7 @@
 local parse = require 'tour.parse'
 local resolve = require 'tour.resolve'
 local render = require 'tour.render'
+local diagram = require 'tour.diagram'
 
 local M = {}
 
@@ -408,6 +409,8 @@ function M.goto_step(index)
     end
   end
 
+  state.diagram = step.diagram and M.diagram_renderer(step, index, loc, broken) or nil
+
   render.show {
     title = title,
     body = step.description,
@@ -415,6 +418,7 @@ function M.goto_step(index)
     loc = loc,
     broken = broken,
     map = map,
+    diagram = state.diagram,
   }
 
   -- Experimental. Two attention aids, both driven by the step's scope and
@@ -549,13 +553,98 @@ function M.open_target(target)
   end
 end
 
+----------------------------------------------------------------------
+-- Diagrams
+----------------------------------------------------------------------
+
+local function same_file(a, b)
+  return (a:gsub('^%./', '')) == (b:gsub('^%./', ''))
+end
+
+--- How each node of a step's diagram resolves right now: `broken` when its
+--- code (or step) is gone, `here` when it is the very thing this step is
+--- anchored on. Resolved on every visit, like the step itself, so fixing the
+--- code shows up the next time you land here.
+---@return table<table, 'broken'|'here'>
+function M.diagram_status(step, index, loc, broken)
+  local status = {}
+  local count = state and #state.tour.steps or math.huge
+  local root = state and state.root or M.root()
+  for _, node in ipairs(diagram.nodes(step.diagram)) do
+    if node.step then
+      if node.step > count then
+        status[node] = 'broken'
+      elseif node.step == index then
+        status[node] = 'here'
+      end
+    elseif node.file then
+      local nloc = resolve.locate(node, root)
+      if not nloc then
+        status[node] = 'broken'
+      elseif not broken and loc and same_file(node.file, step.file) and nloc.line == loc.line then
+        status[node] = 'here'
+      end
+    end
+  end
+  return status
+end
+
+--- A function drawing the step's diagram at a given width. The card asks for
+--- the width it has room for, the float and the prose window may ask again;
+--- each width is laid out once per visit.
+---@return fun(max_width: integer): tour.DiagramRender
+function M.diagram_renderer(step, index, loc, broken)
+  local status = M.diagram_status(step, index, loc, broken)
+  local cache = {}
+  return function(max_width)
+    cache[max_width] = cache[max_width] or diagram.render(step.diagram, { max_width = max_width, status = status })
+    return cache[max_width]
+  end
+end
+
+--- Go where a diagram node points: another step, or the code it is anchored
+--- to, resolved now -- and if it no longer resolves, say so and stay put.
+---@param node table
+function M.open_node(node)
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  if node.step then
+    return M.goto_step(node.step)
+  end
+  if not node.file then
+    return notify(string.format('diagram node "%s" does not link anywhere', node.label))
+  end
+  local loc, err = resolve.locate(node, state.root)
+  if not loc then
+    return notify(string.format('diagram node "%s": %s', node.label, err), vim.log.levels.WARN)
+  end
+  M.open_target(node.file .. ':' .. loc.line)
+end
+
 --- Links in the current step. With one, follow it; with several, ask.
 ---@param index integer|nil pick the nth link directly
 function M.follow(index)
   if not state then
     return notify('no tour is active', vim.log.levels.WARN)
   end
-  local links = require('tour.inline').links(state.tour.steps[state.index].description)
+  local step = state.tour.steps[state.index]
+  local links = require('tour.inline').links(step.description)
+  -- A diagram's linked nodes are links too, listed after the prose's own.
+  if step.diagram then
+    for _, node in ipairs(diagram.nodes(step.diagram)) do
+      if diagram.is_linked(node) then
+        local where = node.step and string.format('step %d', node.step) or node.file
+        links[#links + 1] = { label = '◇ ' .. node.label:gsub('\n', ' '), target = where, node = node }
+      end
+    end
+  end
+  local function open(link)
+    if link.node then
+      return M.open_node(link.node)
+    end
+    return M.open_target(link.target)
+  end
   if #links == 0 then
     return notify 'this step has no links'
   end
@@ -564,10 +653,10 @@ function M.follow(index)
     if not link then
       return notify(string.format('this step has %d link(s)', #links), vim.log.levels.WARN)
     end
-    return M.open_target(link.target)
+    return open(link)
   end
   if #links == 1 then
-    return M.open_target(links[1].target)
+    return open(links[1])
   end
   vim.ui.select(links, {
     prompt = 'Follow:',
@@ -576,7 +665,7 @@ function M.follow(index)
     end,
   }, function(choice)
     if choice then
-      M.open_target(choice.target)
+      open(choice)
     end
   end)
 end
@@ -604,6 +693,8 @@ function M.open_prose()
     body = (note or '') .. step.description,
     root = state.root,
     on_follow = M.open_target,
+    diagram = state.diagram and render.current_diagram() or nil,
+    on_node = M.open_node,
   }
 end
 

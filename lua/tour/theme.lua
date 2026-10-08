@@ -185,6 +185,19 @@ function M.groups(p, style)
   groups.TourBroken = { fg = p.error, italic = true }
   groups.TourBrokenBg = p.bg and { bg = M.blend(p.error, p.bg, 0.14) } or { fg = p.error }
 
+  -- Diagrams. The structure -- boxes, lines, lifelines -- stays quiet, a step
+  -- above the card's border; what you can follow is in the accent, like a link;
+  -- the node you are standing on is the one bold thing in the picture.
+  groups.TourDiagramBox = on_card { fg = M.blend(p.fg, base, 0.45) }
+  groups.TourDiagramEdge = on_card { fg = M.blend(p.fg, base, 0.55) }
+  groups.TourDiagramLifeline = on_card { fg = M.blend(p.fg, base, 0.28) }
+  groups.TourDiagramNode = on_card { fg = p.accent }
+  groups.TourDiagramText = on_card { fg = M.blend(p.fg, base, 0.90) }
+  groups.TourDiagramLabel = on_card { fg = p.muted, italic = true }
+  groups.TourDiagramHint = on_card { fg = M.blend(p.muted, base, 0.75) }
+  groups.TourDiagramHere =
+    on_card { fg = p.accent, bold = true, bg = p.bg and M.blend(p.accent, card or p.bg, 0.16) or nil }
+
   -- How far a `text` anchor drifted, worst to best. A ramp rather than four
   -- unrelated colours: `DiagnosticInfo` would be the obvious fourth diagnostic
   -- group, but it is blue in most schemes and would break the red-to-green

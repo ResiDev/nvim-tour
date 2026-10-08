@@ -273,6 +273,43 @@ drift a `text` anchor does, and are cleared with the prose. A note whose line
 is gone is skipped at play time and reported by |:TourCheck|. Highlight group:
 `TourNote`.
 
+                                                               *tour-diagram*
+A step may carry a `diagram`, drawn in box-drawing characters inside the card,
+under the prose. Three kinds: >json
+
+    "diagram": { "kind": "calls",
+      "root": { "label": ":Tour", "children": [ { "label": "start" } ] } }
+
+    "diagram": { "kind": "sequence",
+      "participants": [ { "id": "a", "label": "session" },
+                        { "id": "b", "label": "render" } ],
+      "messages": [ { "from": "a", "to": "b", "label": "show" },
+                    { "from": "b", "to": "a", "label": "ok", "reply": true } ] }
+
+    "diagram": { "kind": "flow", "direction": "down",
+      "nodes": [ { "id": "a", "label": "parse" },
+                 { "id": "b", "label": "render" } ],
+      "edges": [ { "from": "a", "to": "b", "label": "loc", "dashed": false } ] }
+<
+`calls`     an indented call tree from `root`, through nested `children`.
+`sequence`  participants as lifelines; messages as arrows, in time order.
+            `reply` draws a dashed return arrow; `from` = `to` loops back.
+`flow`      boxes and arrows in layers, `direction` "down" or "right". A
+            node `label` may span lines (`\n`); `dashed` dashes an edge; an
+            edge from a node to itself becomes `↻ label` beside the box.
+
+Every node is anchored like a step -- `file` plus `text`, `symbol`, `pattern`
+or `line` -- or points at another step with `"step": 4`, or carries neither
+and is only a label. The anchors resolve on every visit: the node for the code
+the step is on is drawn in |hl-TourDiagramHere|, a node whose code has gone in
+|hl-TourBroken|, and |:TourCheck| reports dead nodes like dead anchors.
+|:TourFollow| lists the linked nodes after the prose's own links, and inside
+the prose window (|tour-open|) <Tab> and <S-Tab> walk the nodes.
+
+A picture cannot wrap, so the card widens to fit it, up to the window. When
+that is not enough it degrades in steps it names under the picture: shorter
+labels, then a "right" flow redrawn "down", then a list of connections.
+
 Other CodeTour fields (`ref`, `isPrimary`, `commands`, `shellCommands`,
 `view`, `nextTour`, `when`, `stepMarker`) are ignored rather than rejected, so
 a tour written for VS Code still plays here. Steps anchored by `directory` or
@@ -429,6 +466,8 @@ repository root so that repo-relative paths resolve. Inside it:
                 path under it. Plain `gf` is not enough by itself: on
                 `[label](target)` it would take `<cfile>`, which is a word
                 of the label rather than the target.
+    <Tab>       when the step has a diagram (|tour-diagram|): put the cursor
+    <S-Tab>     on the next / previous node, in reading order
     q, <Esc>    close and return to the code
 
 Everything else is a normal buffer: search it, yank from it, page through it.
@@ -638,7 +677,24 @@ TourMapCurrent      part you are on carries the accent.
                                                             *hl-TourBroken*
                                                           *hl-TourBrokenBg*
 TourBroken          A step whose anchor did not resolve, and the wash across
-TourBrokenBg        its line.
+TourBrokenBg        its line. Also a diagram node whose anchor did not.
+                                                        *hl-TourDiagramBox*
+                                                       *hl-TourDiagramEdge*
+                                                   *hl-TourDiagramLifeline*
+TourDiagramBox      A diagram's structure (|tour-diagram|): box borders,
+TourDiagramEdge     edges and arrowheads, and a sequence's lifelines, which
+TourDiagramLifeline are the quietest of the three.
+                                                       *hl-TourDiagramNode*
+                                                       *hl-TourDiagramText*
+TourDiagramNode     A node's label: in the accent when it links somewhere,
+TourDiagramText     plain when it is only a label.
+                                                       *hl-TourDiagramHere*
+TourDiagramHere     The node for the code this step is anchored on.
+                                                      *hl-TourDiagramLabel*
+                                                       *hl-TourDiagramHint*
+TourDiagramLabel    Edge and message labels; and the quieter file names of a
+TourDiagramHint     `calls` tree, footnote numbers, and the note saying a
+                    diagram was drawn simpler than asked.
 
 ==============================================================================
 10. LUA API                                                          *tour-api*

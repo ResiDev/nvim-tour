@@ -100,6 +100,33 @@ function M.check_notes(step, root)
   return problems
 end
 
+--- Resolve every node of a step's diagram. A node pointing at code that is
+--- gone is a dead anchor drawn as a box: the same defect, just smaller.
+---@param step tour.Step
+---@param root string
+---@param step_count integer
+---@return string[] problems
+function M.check_diagram(step, root, step_count)
+  if not step.diagram then
+    return {}
+  end
+  local diagram = require 'tour.diagram'
+  local resolve = require 'tour.resolve'
+  local problems = {}
+  for _, node in ipairs(diagram.nodes(step.diagram)) do
+    local name = node.label:gsub('\n', ' ')
+    if node.step and node.step > step_count then
+      problems[#problems + 1] = string.format('diagram node "%s" points at step %d of %d', name, node.step, step_count)
+    elseif node.file then
+      local _, err = resolve.locate(node, root)
+      if err then
+        problems[#problems + 1] = string.format('diagram node "%s": %s', name, err)
+      end
+    end
+  end
+  return problems
+end
+
 --- Resolve every anchor of every tour.
 ---@param only string|nil restrict to one tour by name
 ---@return { ok: boolean, root: string, dir: string, tours: tour.TourReport[], problems: integer }
@@ -124,10 +151,11 @@ function M.run(only)
           local loc, rerr = resolve.locate(step, root)
           local link_problems = M.check_links(step, root, #tour.steps)
           local note_problems = M.check_notes(step, root)
-          if not loc or #link_problems > 0 or #note_problems > 0 then
+          local diagram_problems = M.check_diagram(step, root, #tour.steps)
+          if not loc or #link_problems > 0 or #note_problems > 0 or #diagram_problems > 0 then
             tour_ok = false
             report.ok = false
-            report.problems = report.problems + (loc and 0 or 1) + #link_problems + #note_problems
+            report.problems = report.problems + (loc and 0 or 1) + #link_problems + #note_problems + #diagram_problems
           end
           steps[i] = {
             index = i,
@@ -139,6 +167,7 @@ function M.run(only)
             error = rerr,
             links = link_problems,
             notes = note_problems,
+            diagram = diagram_problems,
           }
         end
         report.tours[#report.tours + 1] =
@@ -168,7 +197,7 @@ function M.format(report)
         if not step.ok then
           bad = bad + 1
         end
-        bad = bad + #(step.links or {}) + #(step.notes or {})
+        bad = bad + #(step.links or {}) + #(step.notes or {}) + #(step.diagram or {})
       end
       out[#out + 1] = string.format(
         '%s %s: %d step%s, %d problem%s',
@@ -183,7 +212,7 @@ function M.format(report)
         if not step.ok then
           out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, step.error)
         end
-        for _, list in ipairs { step.links or {}, step.notes or {} } do
+        for _, list in ipairs { step.links or {}, step.notes or {}, step.diagram or {} } do
           for _, problem in ipairs(list) do
             out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, problem)
           end
@@ -209,7 +238,7 @@ function M.quickfix(report)
       items[#items + 1] = { filename = tour.path, lnum = 1, text = tour.error, type = 'E' }
     end
     for _, step in ipairs(tour.steps or {}) do
-      local flawed = not step.ok or #(step.links or {}) > 0 or #(step.notes or {}) > 0
+      local flawed = not step.ok or #(step.links or {}) > 0 or #(step.notes or {}) > 0 or #(step.diagram or {}) > 0
       local lnum = flawed and (M.step_line(tour.path, step.index) or 1) or nil
       if not step.ok then
         items[#items + 1] = {
@@ -220,7 +249,7 @@ function M.quickfix(report)
           type = 'E',
         }
       end
-      for _, list in ipairs { step.links or {}, step.notes or {} } do
+      for _, list in ipairs { step.links or {}, step.notes or {}, step.diagram or {} } do
         for _, problem in ipairs(list) do
           items[#items + 1] = {
             filename = tour.path,
@@ -235,9 +264,12 @@ function M.quickfix(report)
   return items
 end
 
---- Which line of the `.tour` file holds step `index`? Counting `"file":` keys is
---- crude, but a JSON decoder throws position away and this only has to be close
---- enough to put the cursor in the right neighbourhood.
+--- Which line of the `.tour` file holds step `index`? A JSON decoder throws
+--- position away, so this scans for it: the `index`th object opened directly
+--- inside a top-level array -- `steps` is the only one a tour has -- and within
+--- it the step's own `"file"` key, where the anchor is. Counting `"file":` keys
+--- through the whole file, which this used to do, miscounts as soon as a
+--- diagram's nodes carry `file` too.
 ---@param path string
 ---@param index integer
 ---@return integer|nil
@@ -246,16 +278,45 @@ function M.step_line(path, index)
   if not lines then
     return nil
   end
-  local seen = 0
+  local stack, seen = {}, 0
+  local in_string, escaped, str_start = false, false, nil
+  local opened -- line of the wanted step's `{`, once found
   for lnum, line in ipairs(lines) do
-    if line:match '^%s*"file"%s*:' then
-      seen = seen + 1
-      if seen == index then
-        return lnum
+    local i = 1
+    while i <= #line do
+      local ch = line:sub(i, i)
+      if in_string then
+        if escaped then
+          escaped = false
+        elseif ch == '\\' then
+          escaped = true
+        elseif ch == '"' then
+          in_string = false
+          -- A key of the wanted step itself, not of something nested in it.
+          if opened and #stack == 3 and line:sub(str_start, i) == '"file"' and line:sub(i + 1):match '^%s*:' then
+            return lnum
+          end
+        end
+      elseif ch == '"' then
+        in_string, str_start = true, i
+      elseif ch == '{' or ch == '[' then
+        if ch == '{' and #stack == 2 and stack[1] == '{' and stack[2] == '[' then
+          seen = seen + 1
+          if seen == index then
+            opened = lnum
+          end
+        end
+        stack[#stack + 1] = ch
+      elseif ch == '}' or ch == ']' then
+        stack[#stack] = nil
+        if opened and #stack == 2 then
+          return opened -- the step had no `file` key of its own
+        end
       end
+      i = i + 1
     end
   end
-  return nil
+  return opened
 end
 
 --- `:TourCheck`

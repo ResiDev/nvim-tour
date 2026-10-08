@@ -10,6 +10,7 @@ test:
 # Prove the plugin loads and its commands exist from a bare Neovim.
 smoke:
 	@$(NVIM) --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua
+	@$(NVIM) --headless --clean -u tests/minimal_init.lua -l tests/diagram_smoke.lua
 
 check: test smoke
 

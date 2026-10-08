@@ -76,6 +76,30 @@ definition's name, Treesitter-resolved), `selection` (1-based start/end
 positions), `line` (1-indexed). `notes` is optional: short remarks pinned to
 individual lines, rendered at the end of those lines while the step shows.
 
+A step may also carry a `diagram`, drawn inside its card under the prose:
+
+```json
+"diagram": {
+  "kind": "flow",
+  "direction": "down",
+  "nodes": [
+    { "id": "list", "label": "listDecks", "file": "convex/decks/list.ts", "text": "export const listDecks = query({" },
+    { "id": "tile", "label": "DeckTile", "file": "src/components/DeckTile.tsx", "symbol": "DeckTile" },
+    { "id": "db", "label": "decks table" }
+  ],
+  "edges": [
+    { "from": "db", "to": "list", "label": "rows" },
+    { "from": "list", "to": "tile", "label": "row.deck" }
+  ]
+}
+```
+
+Kinds: `flow` (`nodes` + `edges`, each edge `from`/`to`/optional `label`,
+`dashed`; `direction` `down` or `right`), `sequence` (`participants` with
+`id`/`label`, `messages` with `from`/`to`/`label`/optional `reply: true`),
+`calls` (`root`: a node with nested `children`, no ids). Nodes take the same
+anchors as steps, or `"step": n` to link to a step.
+
 ## Rules
 
 - **One stage, one point.** The stage title names the point ("How one domain
@@ -128,6 +152,18 @@ individual lines, rendered at the end of those lines while the step shows.
   give `line` as a tie-break, keep `note` to one short clause. A note is for a
   line worth a clause; a line worth a sentence is the anchor of the next part.
   Dead notes fail verification like dead anchors.
+- **Draw a `diagram` when the point is a shape**, not when it is a line. A
+  stage's opening part is the usual home: the picture frames the walk the
+  later parts make through the code. Use `flow` for data or control flow and
+  state machines (`direction: "right"` for short pipelines), `sequence` for
+  who-calls-whom over time and request/response, `calls` for a call tree from
+  an entry point. Anchor every node that is real code (`file` + `text` or
+  `symbol`, exactly like a step), or point it at a step with `"step": 4`; a
+  node with neither is a plain label — fine for "user" or "disk". Keep it
+  small: 3–8 nodes, labels of a word or two, edge labels short. A diagram
+  restating what the parts already walk in order adds nothing — draw the
+  branch, the cycle, the fan-out, the thing a list of steps cannot show.
+  Dead diagram nodes fail verification like dead anchors.
 - **Link related places** in a description with `[label](path/to/file.ts)`,
   `[label](path/to/file.ts:42)`, `[label](path/to/file.ts#pattern)`, or
   `[label](#4)` to point at another step. The label is what shows; the target
@@ -143,7 +179,7 @@ individual lines, rendered at the end of those lines while the step shows.
 nvim --headless -c 'TourCheck' -c 'qall'
 ```
 
-This resolves every anchor and every link of every tour in the repo, prints a
+This resolves every anchor, link, note and diagram node of every tour in the repo, prints a
 report, and exits non-zero naming the offending steps if any fail. Fix and
 re-run until it passes. A tour whose anchors do not resolve is worse than no
 tour, because it sends the reader to the wrong line with confident prose

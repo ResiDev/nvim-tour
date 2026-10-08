@@ -394,6 +394,7 @@ end
 ---@field indent string   leading whitespace, to sit under the anchored code
 ---@field border string
 ---@field drift { label: string, hl: string }|nil  shown beside the title
+---@field diagram tour.DiagramRender|nil  drawn under the prose
 
 --- The block's bottom line: the border row carrying the key hints. Split out
 --- from `build` so the footer can be redrawn in place when a hint changes
@@ -432,6 +433,50 @@ function M.footer_line(opts)
   vim.list_extend(line, vim.deepcopy(chunks))
   line[#line + 1] = { hz .. br, 'TourFloatBorder' }
   return line
+end
+
+--- A diagram's rows as they sit in a card `width` wide: a blank row to part
+--- it from the prose, the picture centred, and -- when it had to be drawn
+--- simpler than asked -- a quiet line saying so, rather than letting a
+--- shortened label pass for the real one.
+---@param r tour.DiagramRender
+---@param width integer
+---@return table[][] rows, integer offset  rows, and the column the picture starts at
+function M.diagram_rows(r, width)
+  local offset = math.max(0, math.floor((width - r.width) / 2))
+  local lead = string.rep(' ', offset)
+  local rows = { {} }
+  for _, row in ipairs(r.rows) do
+    local line = offset > 0 and { { lead, 'TourFloat' } } or {}
+    vim.list_extend(line, vim.deepcopy(row))
+    rows[#rows + 1] = line
+  end
+  if r.degraded then
+    rows[#rows + 1] = { { lead .. '(' .. r.degraded .. ')', 'TourDiagramHint' } }
+  end
+  return rows, offset
+end
+
+--- The same rows as plain buffer text, for windows that hold real lines (the
+--- float, the prose window): the strings, and the highlights as byte ranges.
+---@param r tour.DiagramRender
+---@param width integer
+---@return string[] lines, { row: integer, from: integer, to: integer, hl: string }[] marks, integer offset
+function M.diagram_text(r, width)
+  local rows, offset = M.diagram_rows(r, width)
+  local lines, marks = {}, {}
+  for i, chunks in ipairs(rows) do
+    local parts, byte = {}, 0
+    for _, chunk in ipairs(chunks) do
+      parts[#parts + 1] = chunk[1]
+      if chunk[2] ~= 'TourFloat' then
+        marks[#marks + 1] = { row = i - 1, from = byte, to = byte + #chunk[1], hl = chunk[2] }
+      end
+      byte = byte + #chunk[1]
+    end
+    lines[i] = (table.concat(parts):gsub('%s+$', ''))
+  end
+  return lines, marks, offset
 end
 
 --- Build the `virt_lines` block for a step.
@@ -487,6 +532,24 @@ function M.build(opts)
       pad(line, width_of(indent) + width)
     end
     lines[#lines + 1] = line
+  end
+
+  -- The diagram, under the prose and centred in the card. Its rows arrive as
+  -- chunks already, so they go in as they are: wrapping a picture would
+  -- destroy it, which is why the card is widened to fit it instead.
+  if opts.diagram and #opts.diagram.rows > 0 then
+    local rows = M.diagram_rows(opts.diagram, width)
+    for _, row in ipairs(rows) do
+      local line = vim.deepcopy(left)
+      vim.list_extend(line, row)
+      if right_edge then
+        pad(line, width_of(indent) + 2 + width)
+        line[#line + 1] = { ' ' .. vt, 'TourFloatBorder' }
+      elseif style ~= 'rail' then
+        pad(line, width_of(indent) + width)
+      end
+      lines[#lines + 1] = line
+    end
   end
 
   -- The stage map, as one more body row: where this part sits in its stage's

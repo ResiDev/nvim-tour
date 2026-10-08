@@ -1,0 +1,178 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "Diagrams in the card",
+  "description": "How a step's `diagram` gets from JSON to box-drawing in the card -- told with the diagrams themselves. Press gO on any step, Tab to a node, Enter to follow it.",
+  "steps": [
+    {
+      "stage": "What happens when a tour starts",
+      "file": "plugin/tour.lua",
+      "text": "vim.api.nvim_create_user_command('Tour', function(opts)",
+      "line": 13,
+      "title": ":Tour, as a call tree",
+      "description": "Everything below is reached from this one command. The tree is the `calls` kind: an indented tree rooted at an entry point, naming the file wherever the tree crosses into a new one.\n\nEvery node is anchored the way a step is, so **Enter** offers each of them -- and `gO`, then Tab, walks them in the card.",
+      "diagram": {
+        "kind": "calls",
+        "root": {
+          "label": ":Tour {name}",
+          "file": "plugin/tour.lua",
+          "text": "vim.api.nvim_create_user_command('Tour', function(opts)",
+          "children": [
+            {
+              "label": "tour.start",
+              "file": "lua/tour/init.lua",
+              "symbol": "M.start",
+              "children": [
+                {
+                  "label": "session.start_by_name",
+                  "file": "lua/tour/session.lua",
+                  "symbol": "M.start_by_name",
+                  "children": [
+                    {
+                      "label": "session.load",
+                      "file": "lua/tour/session.lua",
+                      "symbol": "M.load",
+                      "children": [
+                        {
+                          "label": "parse.tour",
+                          "file": "lua/tour/parse.lua",
+                          "symbol": "M.tour",
+                          "children": [
+                            { "label": "diagram.validate", "file": "lua/tour/diagram/init.lua", "symbol": "M.validate" }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "label": "session.start",
+                      "file": "lua/tour/session.lua",
+                      "symbol": "M.start",
+                      "children": [
+                        { "label": "session.goto_step", "file": "lua/tour/session.lua", "symbol": "M.goto_step" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "file": "lua/tour/diagram/init.lua",
+      "symbol": "M.validate",
+      "title": "Validated with the tour",
+      "description": "A diagram is checked when the tour parses, not when it is drawn: a bad edge is a parse error naming the step and the path into the diagram -- `step 3: diagram: edges[2].to \"rendr\" is not a node id` -- the same way a bad anchor is.\n\nNode anchors take the step's fields: `file` plus `text`, `symbol`, `pattern` or `line`. Or `step`, to point at another step of the tour."
+    },
+    {
+      "stage": "One visit to a step with a diagram",
+      "file": "lua/tour/session.lua",
+      "symbol": "M.diagram_renderer",
+      "title": "Who asks whom",
+      "description": "On every visit the session resolves the nodes afresh -- a node whose code is gone draws in red, the node for the code this step is on draws bold -- then hands render a *function* rather than a picture.\n\nOnly the card knows how much room it has, so it is the card that asks for a width.",
+      "diagram": {
+        "kind": "sequence",
+        "participants": [
+          { "id": "session", "label": "session", "file": "lua/tour/session.lua", "symbol": "M.goto_step" },
+          { "id": "render", "label": "render", "file": "lua/tour/render.lua", "symbol": "open_inline" },
+          { "id": "diagram", "label": "diagram", "file": "lua/tour/diagram/init.lua", "symbol": "M.render" },
+          { "id": "inline", "label": "inline", "file": "lua/tour/inline.lua", "symbol": "M.build" }
+        ],
+        "messages": [
+          { "from": "session", "to": "session", "label": "diagram_status" },
+          { "from": "session", "to": "render", "label": "show { diagram = fn }" },
+          { "from": "render", "to": "diagram", "label": "fn(room)" },
+          { "from": "diagram", "to": "render", "label": "rows, hits", "reply": true },
+          { "from": "render", "to": "inline", "label": "build { diagram }" },
+          { "from": "inline", "to": "render", "label": "virt_lines", "reply": true }
+        ]
+      }
+    },
+    {
+      "file": "lua/tour/render.lua",
+      "text": "  -- A picture cannot be wrapped the way prose can, so the card widens to fit",
+      "title": "The card widens; the picture never wraps",
+      "description": "Prose wraps to the card. A picture cannot, so the card grows to fit it -- up to the window, giving up its indent first -- and the layout is asked to fit the room that is left."
+    },
+    {
+      "stage": "Fitting the room",
+      "file": "lua/tour/diagram/init.lua",
+      "symbol": "M.render",
+      "title": "Degrade visibly, never silently",
+      "description": "When a picture will not fit, it gets simpler in steps the reader is told about: shorter labels, then a left-to-right flow redrawn top-down, then a plain list of connections. Every node is still there and still followable at the end of the ladder.",
+      "diagram": {
+        "kind": "flow",
+        "direction": "down",
+        "nodes": [
+          { "id": "layout", "label": "lay out as asked", "file": "lua/tour/diagram/flow.lua", "symbol": "M.layout" },
+          { "id": "shorten", "label": "shorten labels" },
+          { "id": "turn", "label": "redraw top-down" },
+          { "id": "list", "label": "list fallback", "file": "lua/tour/diagram/init.lua", "symbol": "list_fallback" },
+          { "id": "card", "label": "into the card", "file": "lua/tour/inline.lua", "symbol": "M.diagram_rows" }
+        ],
+        "edges": [
+          { "from": "layout", "to": "card", "label": "fits" },
+          { "from": "layout", "to": "shorten", "label": "too wide" },
+          { "from": "shorten", "to": "card", "label": "fits" },
+          { "from": "shorten", "to": "turn", "label": "still too wide" },
+          { "from": "turn", "to": "card" },
+          { "from": "turn", "to": "list", "dashed": true },
+          { "from": "list", "to": "card" }
+        ]
+      }
+    },
+    {
+      "stage": "How a flow is laid out",
+      "file": "lua/tour/diagram/flow.lua",
+      "symbol": "attempt",
+      "title": "Five passes",
+      "description": "One attempt is five passes. Routing works on the character grid itself -- a cheapest path where bends and crossings cost extra and boxes cannot be crossed -- which is why back edges and long edges need no special cases.\n\nAn attempt that fails, or will not fit, is retried with more room or shorter labels.",
+      "diagram": {
+        "kind": "flow",
+        "direction": "right",
+        "nodes": [
+          { "id": "rank", "label": "rank", "file": "lua/tour/diagram/flow.lua", "symbol": "rank_nodes" },
+          { "id": "order", "label": "order", "file": "lua/tour/diagram/flow.lua", "symbol": "order_layers" },
+          { "id": "place", "label": "place", "file": "lua/tour/diagram/flow.lua", "symbol": "place_minor" },
+          { "id": "route", "label": "route", "file": "lua/tour/diagram/flow.lua", "symbol": "route" },
+          { "id": "labels", "label": "labels", "file": "lua/tour/diagram/flow.lua", "symbol": "place_label" }
+        ],
+        "edges": [
+          { "from": "rank", "to": "order" },
+          { "from": "order", "to": "place" },
+          { "from": "place", "to": "route" },
+          { "from": "route", "to": "labels" },
+          { "from": "route", "to": "place", "label": "no route", "dashed": true }
+        ]
+      }
+    },
+    {
+      "file": "lua/tour/render.lua",
+      "symbol": "M.open_prose_window",
+      "title": "Getting a cursor onto a node",
+      "description": "The card is virtual text: no cursor can land in it. `gO` opens the same card as a real buffer on top of it, where every node is a spot you can Tab to and follow.",
+      "diagram": {
+        "kind": "flow",
+        "direction": "right",
+        "nodes": [
+          { "id": "card", "label": "the card", "file": "lua/tour/render.lua", "symbol": "open_inline" },
+          { "id": "prose", "label": "prose window", "file": "lua/tour/render.lua", "symbol": "M.open_prose_window" },
+          { "id": "code", "label": "the code", "file": "lua/tour/session.lua", "symbol": "M.open_node" },
+          { "id": "start", "label": "back to step 1", "step": 1 }
+        ],
+        "edges": [
+          { "from": "card", "to": "prose", "label": "gO" },
+          { "from": "prose", "to": "prose", "label": "Tab" },
+          { "from": "prose", "to": "code", "label": "Enter" },
+          { "from": "prose", "to": "card", "label": "q", "dashed": true }
+        ]
+      }
+    },
+    {
+      "file": "lua/tour/check.lua",
+      "symbol": "M.check_diagram",
+      "title": ":TourCheck reads the pictures too",
+      "description": "A node pointing at code that has gone is a dead anchor drawn as a box. `:TourCheck` resolves every one, so an agent that wrote this tour can verify its diagrams the way it verifies its steps."
+    }
+  ]
+}

@@ -223,6 +223,7 @@ Per step:
 | `selection` | `{"start": {"line", "character"}, "end": {…}}`, both 1-based |
 | `notes` | margin notes pinned to individual lines — a tour.nvim extension |
 | `stage` | opens a stage titled this; the steps after it are its parts — a tour.nvim extension |
+| `diagram` | a diagram drawn in the card, nodes anchored like steps — a tour.nvim extension |
 
 **Anchor resolution order: `text`, `pattern`, `symbol`, `selection.start`,
 `line`, then the top of the file.**
@@ -394,6 +395,79 @@ gone is skipped at play time and reported by `:TourCheck`, like a dead link.
 Notes are a tour.nvim extension; VS Code ignores the field. Highlight group:
 `TourNote`.
 
+### `diagram` — a picture in the card, every box anchored
+
+Some flows are a shape before they are a sequence of lines: who calls whom,
+which way a request travels, where a retry loops back. A step can carry a
+`diagram`, drawn in box-drawing characters inside the card, under the prose:
+
+```json
+{
+  "file": "lua/tour/session.lua",
+  "symbol": "M.goto_step",
+  "description": "Every move funnels through here.",
+  "diagram": {
+    "kind": "flow",
+    "nodes": [
+      { "id": "goto", "label": "goto_step", "file": "lua/tour/session.lua", "symbol": "M.goto_step" },
+      { "id": "resolve", "label": "resolve.step", "file": "lua/tour/resolve.lua", "symbol": "M.step" },
+      { "id": "show", "label": "render.show", "file": "lua/tour/render.lua", "symbol": "M.show" }
+    ],
+    "edges": [
+      { "from": "goto", "to": "resolve", "label": "step" },
+      { "from": "resolve", "to": "show", "label": "loc" }
+    ]
+  }
+}
+```
+
+```
+        ┌───────────┐
+        │ goto_step │
+        └─────┬─────┘
+              │ step
+       ┌──────▼───────┐
+       │ resolve.step │
+       └──────┬───────┘
+              │ loc
+       ┌──────▼──────┐
+       │ render.show │
+       └─────────────┘
+```
+
+Three kinds:
+
+| `kind` | | Shape |
+| --- | --- | --- |
+| `calls` | an indented call tree, naming the file wherever the tree crosses into a new one | `root`: a node with nested `children` |
+| `sequence` | participants as lifelines, messages as arrows in time order | `participants` (nodes) + `messages` (`from`, `to`, `label`, `reply`) |
+| `flow` | boxes and arrows, laid out in layers, `down` (default) or `right` | `nodes` + `edges` (`from`, `to`, `label`, `dashed`), `direction` |
+
+**Every node is anchored the way a step is** — `file` plus `text`, `symbol`,
+`pattern` or `line` — or points at another step with `"step": 4`, or carries
+neither and is just a label. The anchors resolve through the same code as steps,
+on every visit:
+
+- the node for the code the step is on draws **bold** — you are here;
+- a node whose code has gone draws in the broken colour, and `:TourCheck`
+  reports it like any dead anchor;
+- `Enter` lists the linked nodes after the prose's own links; inside `gO`,
+  `Tab` / `S-Tab` walk the nodes and `Enter` follows the one under the cursor.
+
+A picture cannot wrap, so **the card widens to fit it**, up to the window,
+giving up its indent first. When even that is not enough the diagram degrades
+in steps it tells you about, under the picture: shorter labels, then a
+left-to-right flow redrawn top-down, then a plain list of connections with
+every node still followable. It never draws a cut-off picture silently.
+
+Flows are laid out Sugiyama-style — cycles broken, nodes ranked and reordered to
+uncross the edges, long edges given channels of their own — and every edge is
+routed on the character grid as a cheapest path, where bends and crossings cost
+extra and boxes cannot be crossed. Back edges and long edges need no special
+cases; a self-loop becomes a `↻ label` beside its box.
+
+Diagrams are a tour.nvim extension; VS Code ignores the field.
+
 ### Links
 
 `[label](target)` in a description renders as just the label. `Enter` (or
@@ -406,7 +480,9 @@ window placed **exactly on top of the block**, at the same position, width and
 height, so it reads as stepping into the prose rather than opening something
 else. `path` is set to the repo root, so `gf`, `/`, `y` and `Enter` all work
 normally — both `Enter` and `gf` follow the markdown link the cursor is inside,
-as well as any bare path. `q` or `Esc` closes it and you are back on the code.
+as well as any bare path. When the step has a diagram it is in there too, as
+text: `Tab` / `S-Tab` hop from node to node, `Enter` follows the one under the
+cursor. `q` or `Esc` closes it and you are back on the code.
 
 Link targets are verified by `:TourCheck` too — a dead link is the same defect
 as a dead anchor.
@@ -425,7 +501,8 @@ as a dead anchor.
 nvim --headless -c 'TourCheck' -c 'qall'    # exits non-zero if any anchor fails
 ```
 
-`:TourCheck` resolves every anchor of every tour without playing them. Headless
+`:TourCheck` resolves every anchor of every tour without playing them —
+steps, notes, links and diagram nodes. Headless
 it prints a report and exits non-zero; interactively it fills the quickfix list
 with the broken steps, pointing at the `.tour` file where the fix goes.
 `:checkhealth tour` reports the same thing as part of a wider check.
@@ -623,7 +700,9 @@ Every group is still `default`-linked, so defining any of them yourself wins:
 `TourBold`, `TourItalic`, `TourCode`, `TourLink`, `TourHighlight`,
 `TourAnchorLine`, `TourSign`, `TourVirtText`, `TourBroken`, `TourBrokenBg`,
 `TourDim`, `TourTerm`, `TourTrail`, `TourMap`, `TourMapCurrent`,
-`TourDrift1`–`TourDrift4`.
+`TourDrift1`–`TourDrift4`, and for diagrams `TourDiagramBox`, `TourDiagramEdge`,
+`TourDiagramLifeline`, `TourDiagramNode`, `TourDiagramText`, `TourDiagramLabel`,
+`TourDiagramHint`, `TourDiagramHere`.
 
 `TourDrift1`–`4` are the drift ramp, worst to best. They are mixed from your
 colorscheme's `DiagnosticError`, `DiagnosticWarn` and `DiagnosticOk` so the scale
