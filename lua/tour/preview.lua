@@ -58,6 +58,9 @@ function M.cards(tour, root, columns)
     if step.stage then
       title = string.format(' Step %d/%d — stage: %s ', i, #tour.steps, step.stage)
     end
+    if tour.diff and step.side == 'old' then
+      title = title:gsub(' $', '') .. ' · before ' .. require('tour.git').short(step.rev) .. ' '
+    end
     local lines = inline.build {
       title = title,
       body = body,

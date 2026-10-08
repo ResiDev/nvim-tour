@@ -565,6 +565,11 @@ function M.goto_step(index)
       or string.format(' Step %d/%d ', index, #steps)
   end
 
+  -- Old code and new look alike; the card says when it is the old.
+  if state.tour.diff and step.side == 'old' then
+    title = title:gsub(' $', '') .. ' · before ' .. require('tour.git').short(step.rev) .. ' '
+  end
+
   -- The stage map: one dot per part, so a stage that spans files never springs
   -- the journey on you. Only when there is a journey to map.
   local map

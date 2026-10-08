@@ -55,10 +55,15 @@ function M.ignored(diff, path)
   if path:sub(1, #dir + 1) == dir .. '/' then
     return true
   end
+  -- A glob matches the path, the file's name (`*.lock`), or a directory the
+  -- path is under (`docs/*` and `docs` take in docs/api/index.md too).
   for _, glob in ipairs(diff.ignore or {}) do
-    local ok, lpeg = pcall(vim.glob.to_lpeg, glob)
-    if ok and (lpeg:match(path) or lpeg:match(vim.fs.basename(path))) then
-      return true
+    glob = glob:gsub('^%./', ''):gsub('/$', '')
+    for _, g in ipairs { glob, glob .. '/**' } do
+      local ok, lpeg = pcall(vim.glob.to_lpeg, g)
+      if ok and (lpeg:match(path) or lpeg:match(vim.fs.basename(path))) then
+        return true
+      end
     end
   end
   return false

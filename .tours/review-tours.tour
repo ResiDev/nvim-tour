@@ -1,0 +1,214 @@
+{
+  "title": "Review tours",
+  "description": "How a tour got pinned to a diff: reading code at a revision, drawing the change into the buffer, and holding the tour to every hunk.",
+  "diff": {
+    "base": "ab0690a",
+    "head": "87a93d0",
+    "ignore": ["README.md", "doc", "skills", "tests", "Makefile"]
+  },
+  "steps": [
+    {
+      "stage": "One field turns a tour into a review",
+      "file": "lua/tour/parse.lua",
+      "symbol": "validate_diff",
+      "description": "A tour becomes a review by naming the change it explains: `base`, an optional `head` (none means the working tree), and `ignore` globs for files no one needs walking through.",
+      "notes": [
+        { "text": "---@field diff tour.Diff|nil    set for a review tour: the change it explains", "note": "the whole feature hangs off this field" }
+      ]
+    },
+    {
+      "file": "lua/tour/parse.lua",
+      "text": "  local side = nilify(raw.side)",
+      "description": "Each step picks a `side`. New is the default, the code after the change; `old` is the only way to point at code the change deleted.",
+      "notes": [
+        { "text": "    side = side,", "note": "carried through to the step" },
+        { "text": "---@field side 'old'|'new'|nil  review tours: which side of the diff the anchor reads", "note": "and documented on the type" }
+      ]
+    },
+    {
+      "file": "lua/tour/parse.lua",
+      "text": "  local diff, derr = validate_diff(nilify(raw.diff))",
+      "description": "The key decision: `side` is turned into a revision **once, at parse time**, and stored on the step as `rev`. Everything downstream that reads an anchor — playback, check, preview — reads `step.rev` without knowing what a diff is.",
+      "notes": [
+        { "text": "  return { title = title, description = description, steps = steps, stages = stages, staged = staged, diff = diff }", "note": "the tour keeps its diff for the parts that do care" }
+      ],
+      "diagram": {
+        "kind": "flow",
+        "direction": "right",
+        "nodes": [
+          { "id": "parse", "label": "parse: side → rev", "file": "lua/tour/parse.lua", "text": "      step.rev = rev_for(diff, step.side)" },
+          { "id": "locate", "label": "resolve.locate", "file": "lua/tour/resolve.lua", "symbol": "M.locate" },
+          { "id": "show", "label": "git.show", "file": "lua/tour/git.lua", "symbol": "M.show" }
+        ],
+        "edges": [
+          { "from": "parse", "to": "locate", "label": "step.rev" },
+          { "from": "locate", "to": "show", "label": "rev, file" }
+        ]
+      }
+    },
+    {
+      "file": "lua/tour/diagram/init.lua",
+      "text": "  -- Review tours: which side of the diff the node's anchor reads.",
+      "description": "Diagram nodes take `side` too, and inherit their step's when they do not say — so one diagram can draw the old call path beside the new one."
+    },
+    {
+      "stage": "Reading code at a revision",
+      "file": "lua/tour/resolve.lua",
+      "side": "old",
+      "symbol": "M.locate",
+      "description": "Before: an anchor could only be resolved against the file on disk."
+    },
+    {
+      "file": "lua/tour/resolve.lua",
+      "symbol": "M.locate",
+      "description": "After: with a `rev`, the lines come from git instead. This one branch is what lets every existing anchor kind — `text`, `symbol`, `pattern` — work on either side of a diff unchanged.",
+      "notes": [
+        { "text": "--- Resolve a step against its file, rooted at `root`: on disk, or at the", "note": "the contract, widened" }
+      ]
+    },
+    {
+      "file": "lua/tour/git.lua",
+      "symbol": "M.show",
+      "description": "`git show <sha>:<path>`, cached by commit id. A name like `HEAD` is resolved to a commit first and that answer is kept only until `reset`, so a tour pinned to a moving name follows it between runs but stays consistent within one."
+    },
+    {
+      "file": "lua/tour/check.lua",
+      "text": "  local lines = step.rev and require('tour.git').show(root, step.rev, step.file)",
+      "description": "Margin notes are checked against the same side as their step — a note on deleted code is checked against the base."
+    },
+    {
+      "stage": "What changed: hunks from Neovim's own diff",
+      "file": "lua/tour/git.lua",
+      "symbol": "M.hunks",
+      "description": "Hunks come from `vim.text.diff` — the xdiff inside Neovim — in git's own numbering. No diff plugin is involved: the change is computed from the two texts, so the new side can be a live, unsaved buffer."
+    },
+    {
+      "file": "lua/tour/git.lua",
+      "symbol": "M.changes",
+      "description": "Which files changed: `git diff --name-status -M`, so renames keep their old path for old-side anchors. Against the working tree, untracked files count as added."
+    },
+    {
+      "stage": "Drawing the change into the code",
+      "file": "lua/tour/render.lua",
+      "symbol": "M.apply_diff",
+      "description": "The view is a unified diff without leaving the file: lines this side has are washed, the other side's lines hang in place as virtual lines, and where one line was rewritten as another the changed part is picked out on both (`M.common_ends`).",
+      "notes": [
+        { "text": "    M.forget_diff(bufnr)", "note": "clearing a buffer forgets its diff marks too" }
+      ]
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "text": "  if state.tour.diff and not state.split_mode then",
+      "description": "Drawn before the card, deliberately: virtual lines at the same line stack in the order they were placed, so the card reads first and the removed lines follow it."
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "text": "  local stat = not step.rev and vim.uv.fs_stat(path)",
+      "description": "A step with a `rev` lands in a read-only `tour://<rev>/<file>` buffer from `review.buffer` rather than the file on disk.",
+      "notes": [
+        { "text": "    if i ~= index and sib.file == step.file and sib.rev == step.rev then", "note": "stage siblings must share the version, not just the path" }
+      ]
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "text": "  local side = ''",
+      "description": "The status says which side you are reading — `[before · ab0690a]` — because old and new code look alike and confusing them is the mistake to prevent.",
+      "notes": [
+        { "text": "      filename = not step.rev and state.root .. '/' .. (step.file:gsub('^%./', '')) or nil,", "note": ":TourQuickfix points at revision buffers too" }
+      ]
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "text": "  -- A review tour naming `HEAD` or a branch reads it as it is now.",
+      "description": "Starting a tour forgets resolved revisions, and announces the range being explained.",
+      "notes": [
+        { "text": "  if tour.diff then", "note": "the range, in place of the description" }
+      ]
+    },
+    {
+      "file": "lua/tour/theme.lua",
+      "text": "  local added = first_fg { 'Added', 'diffAdded', 'GitSignsAdd', 'DiffAdd' } or ok_fg",
+      "description": "Colours come from the scheme's own added/removed groups, blended into a wash; `DiffAdd` itself is too loud in many schemes and would drown the anchor highlight.",
+      "notes": [
+        { "text": "    added = added,", "note": "carried on the palette" },
+        { "text": "  -- Review tours draw their diff into the code: a wash on the lines the change", "note": "the groups built from it" }
+      ]
+    },
+    {
+      "stage": "Side by side, and every hunk at once",
+      "file": "lua/tour/session.lua",
+      "symbol": "open_split",
+      "description": "`:TourDiff` puts the other side beside the step in Vim's own diff mode, and the inline drawing steps aside so there is one diff on screen.",
+      "notes": [
+        { "text": "    float = state.split_mode,", "note": "the card floats: diff alignment ignores virtual lines" },
+        { "text": "  if state.split_mode and not broken and not open_split(step) then", "note": "reopened on every step" }
+      ]
+    },
+    {
+      "file": "lua/tour/render.lua",
+      "text": "  if config().ui.position == 'inline' and not opts.float then",
+      "description": "Why the card must float: Vim aligns the two diff windows by real lines, so a card made of virtual lines would push one side out of step with the other."
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "text": "  if state.split then",
+      "line": 460,
+      "description": "Leaving a step closes its split first, and stopping the tour closes it for good.",
+      "notes": [
+        { "text": "  if state.split then", "line": 1096, "note": "on :TourStop" }
+      ]
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "symbol": "M.changes_quickfix",
+      "description": "`:TourChanges` turns it around: every hunk in the quickfix list, labelled with the steps that explain it — read the change in its own order, and find the explanation from any line of it."
+    },
+    {
+      "file": "lua/tour/init.lua",
+      "symbol": "M.toggle_diff",
+      "description": "Both are exposed on the Lua API and as commands.",
+      "notes": [
+        { "text": "function M.changes()", "note": ":TourChanges" }
+      ]
+    },
+    {
+      "file": "plugin/tour.lua",
+      "text": "vim.api.nvim_create_user_command('TourDiff', function()",
+      "description": "The commands themselves."
+    },
+    {
+      "file": "lua/tour/session.lua",
+      "symbol": "M.open_node",
+      "description": "A diagram node with a `rev` opens its revision buffer, not the file on disk.",
+      "notes": [
+        { "text": "      elseif not broken and loc and same_file(node.file, step.file) and node.rev == step.rev and nloc.line == loc.line then", "note": "\"here\" means same file and same side" }
+      ]
+    },
+    {
+      "stage": "Holding the tour to the whole change",
+      "file": "lua/tour/review.lua",
+      "symbol": "M.coverage",
+      "description": "The rule that makes it an explanation rather than a selection: **every hunk must be explained**. A step explains the hunks its scope overlaps on its side — its enclosing definition, or its paragraph — plus the hunk on each of its margin notes' lines."
+    },
+    {
+      "file": "lua/tour/check.lua",
+      "symbol": "M.check_review",
+      "description": "`:TourCheck` fails a review tour whose revisions are missing and names each unexplained hunk by its header and first changed line — what an agent needs to fix it.",
+      "notes": [
+        { "text": "  require('tour.git').reset()", "note": "each check sees branches as they are now" },
+        { "text": "        local entry_report = { name = entry.name, path = entry.path, title = tour.title, ok = tour_ok, steps = steps }", "note": "unexplained hunks fail the tour" },
+        { "text": "        bad = bad + (tour.review.error and 1 or 0) + #tour.review.uncovered", "note": "and count as problems" },
+        { "text": "      local review = tour.review", "note": "printed under the tour" },
+        { "text": "    if tour.review then", "note": "quickfix: lands on the hunk itself" }
+      ]
+    },
+    {
+      "file": "lua/tour/preview.lua",
+      "symbol": "M.cards",
+      "description": "`:TourPreview` prints, under each card, the hunks that step explains — the author's way to see each step sits on the change its prose is about.",
+      "notes": [
+        { "text": "    local where = string.format('%s:%s', step.file, loc and loc.line or '?')", "note": "and which side it reads" }
+      ]
+    }
+  ]
+}
