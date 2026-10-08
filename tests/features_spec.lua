@@ -44,6 +44,18 @@ t.describe('symbol anchors', function()
     truthy(resolve._internal.find_symbol('M.stop', LUA, 'lua').line == 11)
   end)
 
+  t.it('anchors to the definition, not to a call to it earlier in the file', function()
+    local lines = {
+      'local M = {}',
+      'function M.load(path)',
+      '  return M.parse(path)', -- a call, and before the definition
+      'end',
+      'function M.parse(path)',
+      'end',
+    }
+    eq(resolve._internal.find_symbol('M.parse', lines, 'lua').line, 5)
+  end)
+
   t.it('reports a symbol that is not defined', function()
     local loc, err = resolve._internal.find_symbol('nowhere', LUA, 'lua')
     falsy(loc)

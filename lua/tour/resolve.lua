@@ -62,6 +62,24 @@ local DEFINITION_NODES = {
   'constant',
 }
 
+--- Whether a Treesitter node type reads like a definition. The markers are
+--- substrings, and `function` is also in `function_call` (Lua) -- which has a
+--- `name` field of its own, so without the exclusion the first *call* to a
+--- function would win over its definition further down the file.
+---@param kind string
+---@return boolean
+local function is_definition_kind(kind)
+  if kind:find('call', 1, true) then
+    return false
+  end
+  for _, marker in ipairs(DEFINITION_NODES) do
+    if kind:find(marker, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
 local CLASS_IN_COLLECTION = {
   d = '0-9',
   w = '0-9A-Za-z_',
@@ -385,13 +403,10 @@ local function find_symbol(name, lines, lang)
   if not exact then
     local function walk(node)
       local kind = node:type()
-      for _, marker in ipairs(DEFINITION_NODES) do
-        if kind:find(marker, 1, true) then
-          local ok_f, named = pcall(node.field, node, 'name')
-          for _, nm in ipairs((ok_f and named) or {}) do
-            consider(nm)
-          end
-          break
+      if is_definition_kind(kind) then
+        local ok_f, named = pcall(node.field, node, 'name')
+        for _, nm in ipairs((ok_f and named) or {}) do
+          consider(nm)
         end
       end
       for child in node:iter_children() do
@@ -520,15 +535,12 @@ function M.scope(bufnr, loc)
     local node = tree:root():named_descendant_for_range(loc.line - 1, loc.col, loc.end_line - 1, loc.end_col)
     while node do
       local kind = node:type()
-      for _, marker in ipairs(DEFINITION_NODES) do
-        if kind:find(marker, 1, true) then
-          local sr, _, er = node:range()
-          -- Take the innermost qualifying ancestor that is more than the
-          -- anchored line itself; a one-line scope dims nothing worth dimming.
-          if er > sr then
-            from, to = sr + 1, er + 1
-          end
-          break
+      if is_definition_kind(kind) then
+        local sr, _, er = node:range()
+        -- Take the innermost qualifying ancestor that is more than the
+        -- anchored line itself; a one-line scope dims nothing worth dimming.
+        if er > sr then
+          from, to = sr + 1, er + 1
         end
       end
       if from then
