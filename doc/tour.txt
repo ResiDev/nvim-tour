@@ -15,6 +15,7 @@ CONTENTS                                                         *tour-contents*
     5. Anchor resolution .................... |tour-anchors|
     6. Patterns ............................. |tour-patterns|
        Symbol anchors ....................... |tour-symbols|
+       Review tours ......................... |tour-review|
        Links ................................ |tour-links|
        The prose window ..................... |tour-open|
        Checking a tour ...................... |tour-check|
@@ -445,6 +446,45 @@ a tour using it still opens there; add a `line` as well if you want a sensible
 fallback in another editor.
 
 ==============================================================================
+REVIEW TOURS                                                     *tour-review*
+
+A tour with a top-level `diff` explains a change rather than a codebase: >json
+    "diff": { "base": "4f1c2a9…", "head": "9a8b7c6…", "ignore": ["*.lock"] }
+<
+`base` and `head` are revisions git understands; without `head` the new side
+is the working tree. `ignore` lists globs of changed files the tour need not
+explain; the tour directory itself is always left out.
+
+                                                                *tour-side*
+Each anchor reads one side of the diff: the new side by default, the old one
+with `"side": "old"`. An old-side step, or a new side pinned to a commit,
+opens a read-only buffer named `tour://<rev>/<file>`. Diagram nodes accept
+`side` too and default to their step's.
+
+Wherever a step lands, the change is drawn into the code: the lines that side
+has are washed (|hl-TourDiffAdd| or |hl-TourDiffDelete|), the other side's lines
+hang in place as virtual lines, and where one line was rewritten as another the
+changed part is picked out on both. On a working-tree diff the new side is the
+live buffer, so edits since the tour was written show on the next visit.
+
+                                                                *:TourDiff*
+:TourDiff               Toggle side by side: the other side of the step's
+                        file in a split, both windows in |diff-mode|. The card
+                        moves to a float, whose lines Vim's diff alignment
+                        ignores. Stays on as you step.
+
+                                                                *:TourChanges*
+:TourChanges            Every hunk of the diff in the quickfix list, each
+                        labelled with the steps that explain it.
+
+                                                        *tour-review-coverage*
+|:TourCheck| fails a review tour whose revisions do not exist, and names every
+hunk no step explains. A step explains the hunks that overlap its scope -- the
+definition enclosing its anchor, or its paragraph -- on its side, and the hunk
+on the line of each of its margin notes. |:TourPreview| prints, under each
+card, the hunks that step explains.
+
+==============================================================================
 LINKS                                                             *tour-links*
 
 `[label](target)` in a description renders as the label alone. `<CR>`, or
@@ -700,6 +740,19 @@ TourDiagramNode     A node's label: in the accent when it links somewhere,
 TourDiagramText     plain when it is only a label.
                                                        *hl-TourDiagramHere*
 TourDiagramHere     The node for the code this step is anchored on.
+                                                          *hl-TourDiffAdd*
+                                                       *hl-TourDiffDelete*
+TourDiffAdd         Review tours: lines the new side has, and lines the old
+TourDiffDelete      side has, as a wash -- in the buffer or hanging as virtual
+                    lines. Built from the scheme's `Added` and `Removed`.
+                                                      *hl-TourDiffAddText*
+                                                   *hl-TourDiffDeleteText*
+TourDiffAddText     The changed part of a rewritten line, a firmer wash.
+TourDiffDeleteText
+                                                      *hl-TourDiffAddSign*
+                                                   *hl-TourDiffDeleteSign*
+TourDiffAddSign     The `+` and `-` in the sign column.
+TourDiffDeleteSign
                                                       *hl-TourDiagramLabel*
                                                        *hl-TourDiagramHint*
 TourDiagramLabel    Edge and message labels; and the quieter file names of a

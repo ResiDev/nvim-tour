@@ -29,6 +29,8 @@
 ---@field notes tour.Note[]|nil margin notes scattered across the step's code
 ---@field stage string|nil      opens a new stage titled this; parts follow
 ---@field diagram table|nil     a diagram drawn in the card, validated by `tour.diagram`
+---@field side 'old'|'new'|nil  review tours: which side of the diff the anchor reads
+---@field rev string|nil        derived: the revision the anchor reads, nil for the working tree
 ---@field stage_index integer   derived: which stage this step belongs to
 ---@field part integer          derived: 1-based position within its stage
 ---
@@ -43,6 +45,12 @@
 ---@field steps tour.Step[]
 ---@field stages tour.Stage[]   derived: grouping of steps into stages
 ---@field staged boolean        derived: whether any step carried a `stage` field
+---@field diff tour.Diff|nil    set for a review tour: the change it explains
+---
+---@class tour.Diff
+---@field base string           the revision before the change
+---@field head string|nil       the revision after it; nil is the working tree
+---@field ignore string[]|nil   globs of changed files the tour need not explain
 ---@field name string|nil       basename of the .tour file, filled in by the loader
 ---@field path string|nil       absolute path, filled in by the loader
 
@@ -225,6 +233,14 @@ local function validate_step(raw, index)
     end
   end
 
+  -- A tour.nvim extension, for review tours: which side of the tour's diff the
+  -- anchor reads. `new` (the default) is the code after the change, `old` the
+  -- code before it -- the only place deleted code can still be pointed at.
+  local side = nilify(raw.side)
+  if side ~= nil and side ~= 'old' and side ~= 'new' then
+    return step_fail('`side` must be "old" or "new", got %s', vim.inspect(side))
+  end
+
   local selection
   local sel_raw = nilify(raw.selection)
   if sel_raw ~= nil then
@@ -254,6 +270,7 @@ local function validate_step(raw, index)
     notes = notes,
     stage = stage,
     diagram = diagram,
+    side = side,
     ignored = #ignored > 0 and ignored or nil,
   }
 end
@@ -292,6 +309,44 @@ local function group_stages(steps)
     end
   end
   return stages, staged
+end
+
+--- A review tour's `diff`: the change it explains.
+---@return tour.Diff|nil, string|nil
+local function validate_diff(raw)
+  if raw == nil then
+    return nil
+  end
+  if not is_object(raw) then
+    return fail('`diff` must be an object: { "base": "<rev>", "head": "<rev>" }')
+  end
+  local base = nilify(raw.base)
+  if type(base) ~= 'string' or base == '' then
+    return fail('`diff.base` must be a revision (a commit id, branch or tag)')
+  end
+  local head = nilify(raw.head)
+  if head ~= nil and (type(head) ~= 'string' or head == '') then
+    return fail('`diff.head` must be a revision; leave it out for the working tree')
+  end
+  local ignore = nilify(raw.ignore)
+  if ignore ~= nil then
+    if type(ignore) ~= 'table' or is_object(ignore) then
+      return fail('`diff.ignore` must be an array of globs')
+    end
+    for j, g in ipairs(ignore) do
+      if type(g) ~= 'string' or g == '' then
+        return fail('`diff.ignore[%d]` must be a non-empty glob', j)
+      end
+    end
+  end
+  return { base = base, head = head, ignore = ignore }
+end
+
+local function rev_for(diff, side)
+  if side == 'old' then
+    return diff.base
+  end
+  return diff.head
 end
 
 --- Validate an already-decoded tour table.
@@ -335,8 +390,32 @@ function M.validate(raw)
     steps[i] = step
   end
 
+  local diff, derr = validate_diff(nilify(raw.diff))
+  if derr then
+    return nil, derr
+  end
+  for i, step in ipairs(steps) do
+    local sides = step.side and { step.side } or {}
+    for _, node in ipairs(step.diagram and require('tour.diagram').nodes(step.diagram) or {}) do
+      sides[#sides + 1] = node.side
+    end
+    if #sides > 0 and not diff then
+      return fail('step %d: `side` only means something in a review tour, one with a top-level `diff`', i)
+    end
+    if diff then
+      -- Resolved once here, so everything that reads an anchor -- playback,
+      -- check, preview -- reads the same version without knowing about diffs.
+      step.rev = rev_for(diff, step.side)
+      for _, node in ipairs(step.diagram and require('tour.diagram').nodes(step.diagram) or {}) do
+        if node.file then
+          node.rev = rev_for(diff, node.side or step.side)
+        end
+      end
+    end
+  end
+
   local stages, staged = group_stages(steps)
-  return { title = title, description = description, steps = steps, stages = stages, staged = staged }
+  return { title = title, description = description, steps = steps, stages = stages, staged = staged, diff = diff }
 end
 
 --- Decode and validate a `.tour` file's contents.

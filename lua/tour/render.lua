@@ -36,6 +36,7 @@ function M.clear(bufnr)
     M.forget_terms(bufnr)
     M.forget_notes(bufnr)
     M.forget_trail(bufnr)
+    M.forget_diff(bufnr)
   end
 end
 
@@ -1407,6 +1408,186 @@ function M.apply_notes(bufnr, items)
 end
 
 ----------------------------------------------------------------------
+-- The diff (review tours)
+----------------------------------------------------------------------
+
+-- A review tour draws its change into the code you are reading, the way a
+-- unified diff would but without leaving the file: the lines this side of the
+-- change has are washed in its colour, the lines only the other side has hang
+-- between them as virtual lines, and where one line became another the part
+-- that changed is picked out on both.
+---@type { buf: integer?, ids: integer[] }
+local diffmarks = { ids = {} }
+
+function M.clear_diff()
+  if diffmarks.buf and vim.api.nvim_buf_is_valid(diffmarks.buf) then
+    for _, id in ipairs(diffmarks.ids) do
+      pcall(vim.api.nvim_buf_del_extmark, diffmarks.buf, M.ns, id)
+    end
+  end
+  diffmarks = { ids = {} }
+end
+
+function M.forget_diff(bufnr)
+  if diffmarks.buf == bufnr then
+    diffmarks = { ids = {} }
+  end
+end
+
+--- Byte lengths of the common prefix and suffix of two lines, never splitting
+--- a UTF-8 character.
+---@return integer prefix, integer suffix
+function M.common_ends(a, b)
+  local n = math.min(#a, #b)
+  local p = 0
+  while p < n and a:byte(p + 1) == b:byte(p + 1) do
+    p = p + 1
+  end
+  local function continuation(s, i)
+    local byte = s:byte(i)
+    return byte and byte >= 0x80 and byte < 0xC0
+  end
+  while p > 0 and (continuation(a, p + 1) or continuation(b, p + 1)) do
+    p = p - 1
+  end
+  local q = 0
+  while q < n - p and a:byte(#a - q) == b:byte(#b - q) do
+    q = q + 1
+  end
+  while q > 0 and (continuation(a, #a - q + 1) or continuation(b, #b - q + 1)) do
+    q = q - 1
+  end
+  return p, q
+end
+
+--- Text as it displays from display column `col`: tabs expanded.
+---@return string text, integer col  the column after it
+local function expand(text, col, tabstop)
+  local out = {}
+  for ch in text:gmatch '[%z\1-\127\194-\244][\128-\191]*' do
+    if ch == '\t' then
+      local n = tabstop - col % tabstop
+      out[#out + 1] = string.rep(' ', n)
+      col = col + n
+    else
+      out[#out + 1] = ch
+      col = col + vim.api.nvim_strwidth(ch)
+    end
+  end
+  return table.concat(out), col
+end
+
+--- One line of the other side, as a virtual line: washed to `width`, with the
+--- changed part picked out when it has a partner line on this side.
+local function ghost(line, partner, width, tabstop, hl, text_hl)
+  local parts
+  if partner then
+    local p, q = M.common_ends(line, partner)
+    if p + q > 0 and p + q < #line then
+      parts = { { line:sub(1, p), hl }, { line:sub(p + 1, #line - q), text_hl }, { line:sub(#line - q + 1), hl } }
+    end
+  end
+  parts = parts or { { line, hl } }
+  local chunks, col = {}, 0
+  for _, part in ipairs(parts) do
+    local text
+    text, col = expand(part[1], col, tabstop)
+    if text ~= '' then
+      chunks[#chunks + 1] = { text, part[2] }
+    end
+  end
+  if col < width then
+    chunks[#chunks + 1] = { string.rep(' ', width - col), hl }
+  end
+  return chunks
+end
+
+--- How many lines of the other side to hang at one place before folding the
+--- rest into a count. Enough for any change you would read line by line.
+M.diff_ghost_max = 60
+
+--- Draw a file's diff into the buffer showing one side of it.
+---@param bufnr integer
+---@param fd tour.FileDiff
+---@param side 'old'|'new'  the side this buffer holds
+---@param width integer     the window's text width, for washing whole lines
+function M.apply_diff(bufnr, fd, side, width)
+  M.clear_diff()
+  diffmarks.buf = bufnr
+  local other = side == 'new' and 'old' or 'new'
+  local here_lines, there_lines = fd[side], fd[other]
+  local hl, text_hl, sign_hl, there_hl, there_text_hl
+  if side == 'new' then
+    hl, text_hl, sign_hl = 'TourDiffAdd', 'TourDiffAddText', 'TourDiffAddSign'
+    there_hl, there_text_hl = 'TourDiffDelete', 'TourDiffDeleteText'
+  else
+    hl, text_hl, sign_hl = 'TourDiffDelete', 'TourDiffDeleteText', 'TourDiffDeleteSign'
+    there_hl, there_text_hl = 'TourDiffAdd', 'TourDiffAddText'
+  end
+  local tabstop = vim.bo[bufnr].tabstop
+  local last = vim.api.nvim_buf_line_count(bufnr)
+
+  local function mark(row, col, opts)
+    if row < 0 or row >= last then
+      return
+    end
+    opts.strict = false
+    local ok, id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.ns, row, col, opts)
+    if ok then
+      diffmarks.ids[#diffmarks.ids + 1] = id
+    end
+  end
+
+  for _, h in ipairs(fd.hunks) do
+    local hs, hc = h[side .. '_start'], h[side .. '_count']
+    local ts, tc = h[other .. '_start'], h[other .. '_count']
+    local paired = hc == tc
+
+    for k = 0, hc - 1 do
+      local line = here_lines[hs + k] or ''
+      mark(hs + k - 1, 0, {
+        line_hl_group = hl,
+        sign_text = side == 'new' and '+' or '-',
+        sign_hl_group = sign_hl,
+        priority = 90,
+      })
+      if paired then
+        local p, q = M.common_ends(line, there_lines[ts + k] or '')
+        if p + q > 0 and p + q < #line then
+          mark(hs + k - 1, p, { end_col = #line - q, hl_group = text_hl, priority = 91 })
+        end
+      end
+    end
+
+    if tc > 0 then
+      local virt = {}
+      for k = 0, math.min(tc, M.diff_ghost_max) - 1 do
+        virt[#virt + 1] = ghost(
+          there_lines[ts + k] or '',
+          paired and (here_lines[hs + k] or '') or nil,
+          width,
+          tabstop,
+          there_hl,
+          there_text_hl
+        )
+      end
+      if tc > M.diff_ghost_max then
+        virt[#virt + 1] = { { string.format('  … %d more', tc - M.diff_ghost_max), there_hl } }
+      end
+      -- Where the other side's lines go: before this side's version of them,
+      -- or, when this side has none, into the gap the hunk sits in.
+      if hc > 0 then
+        mark(hs - 1, 0, { virt_lines = virt, virt_lines_above = true, priority = 90 })
+      elseif hs == 0 then
+        mark(0, 0, { virt_lines = virt, virt_lines_above = true, priority = 90 })
+      else
+        mark(hs - 1, 0, { virt_lines = virt, priority = 90 })
+      end
+    end
+  end
+end
+
+----------------------------------------------------------------------
 -- The trail (stages)
 ----------------------------------------------------------------------
 
@@ -1492,7 +1673,9 @@ end
 --- Show a step's prose, in whichever style is configured.
 ---@param opts tour.FloatOpts
 function M.show(opts)
-  if config().ui.position == 'inline' then
+  -- `float` forces the float: Vim's diff mode aligns the two sides by real
+  -- lines, and a card made of virtual lines would push one side out of step.
+  if config().ui.position == 'inline' and not opts.float then
     M.close_float()
     open_inline(opts)
   else

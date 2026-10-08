@@ -66,6 +66,14 @@ vim.api.nvim_create_user_command('TourQuickfix', function()
   require('tour').quickfix()
 end, { desc = 'Send the active tour to the quickfix list' })
 
+vim.api.nvim_create_user_command('TourDiff', function()
+  require('tour').toggle_diff()
+end, { desc = 'Review tours: the step\'s file before and after, side by side' })
+
+vim.api.nvim_create_user_command('TourChanges', function()
+  require('tour').changes()
+end, { desc = 'Review tours: every hunk of the diff, with the steps explaining it' })
+
 vim.api.nvim_create_user_command('TourStop', function()
   require('tour').stop()
 end, { desc = 'Stop the active tour' })

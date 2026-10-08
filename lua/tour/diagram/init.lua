@@ -101,6 +101,18 @@ local function validate_node(raw, path, opts)
     end
   end
 
+  -- Review tours: which side of the diff the node's anchor reads.
+  local side = nilify(raw.side)
+  if side ~= nil then
+    if side ~= 'old' and side ~= 'new' then
+      return fail('%s.side must be "old" or "new"', path)
+    end
+    if not file then
+      return fail('%s has `side` but no `file` to find it in', path)
+    end
+    node.side = side
+  end
+
   local step = nilify(raw.step)
   if step ~= nil then
     if type(step) ~= 'number' or step < 1 or step % 1 ~= 0 then

@@ -298,7 +298,9 @@ local function stage_siblings(bufnr, step, index)
   local ft = vim.bo[bufnr].filetype
   for i = stage.from, stage.to do
     local sib = state.tour.steps[i]
-    if i ~= index and sib.file == step.file then
+    -- Same file and same version of it: in a review tour the old and new
+    -- sides of one path are different texts.
+    if i ~= index and sib.file == step.file and sib.rev == step.rev then
       local sloc = resolve.step(sib, lines, ft)
       if sloc then
         out[#out + 1] = { step = sib, loc = sloc, index = i }
@@ -306,6 +308,142 @@ local function stage_siblings(bufnr, step, index)
     end
   end
   return out
+end
+
+--- Draw the tour's diff of `step.file` into `bufnr`, which holds the step's
+--- side of it. The new side of a working-tree diff is the live buffer, so the
+--- drawing follows edits made since the tour was written.
+---@param bufnr integer
+---@param step tour.Step
+function M.apply_diff(bufnr, step)
+  local review = require 'tour.review'
+  local side = step.side or 'new'
+  local change = review.change_for(state.root, state.tour.diff, step.file, side)
+  if not change then
+    render.clear_diff()
+    return
+  end
+  local live = side == 'new' and not state.tour.diff.head and vim.api.nvim_buf_get_lines(bufnr, 0, -1, false) or nil
+  local fd = review.file_diff(state.root, state.tour.diff, change, live)
+  local win = vim.fn.bufwinid(bufnr)
+  local width = win ~= -1 and (vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff) or 120
+  render.apply_diff(bufnr, fd, side, width)
+end
+
+----------------------------------------------------------------------
+-- Review tours
+----------------------------------------------------------------------
+
+--- A file at one side of the tour's diff, as a buffer: a revision buffer, or
+--- the file itself for the working tree.
+---@return integer|nil bufnr, string|nil err
+local function side_buffer(path, rev)
+  if rev then
+    return require('tour.review').buffer(state.root, rev, path)
+  end
+  local full = state.root .. '/' .. path
+  if not vim.uv.fs_stat(full) then
+    return nil, string.format('`%s` does not exist in the working tree', path)
+  end
+  local buf = vim.fn.bufadd(full)
+  pcall(vim.fn.bufload, buf)
+  vim.bo[buf].buflisted = true
+  return buf
+end
+
+local function close_split()
+  if state.split and vim.api.nvim_win_is_valid(state.split) then
+    pcall(vim.api.nvim_win_close, state.split, true)
+  end
+  state.split = nil
+  if state.win and vim.api.nvim_win_is_valid(state.win) then
+    vim.api.nvim_win_call(state.win, function()
+      vim.cmd 'diffoff'
+    end)
+  end
+end
+
+--- Put the other side of the step's file beside it, in Vim's own diff mode.
+--- The inline drawing steps aside while it is open: one diff on screen.
+---@return boolean opened
+local function open_split(step)
+  local review = require 'tour.review'
+  local side = step.side or 'new'
+  local other = side == 'new' and 'old' or 'new'
+  local change = review.change_for(state.root, state.tour.diff, step.file, side)
+  if not change then
+    notify(string.format('`%s` is not part of this diff', step.file))
+    return false
+  end
+  if change.status == (other == 'old' and 'A' or 'D') then
+    notify(string.format('`%s` does not exist %s the change', step.file, other == 'old' and 'before' or 'after'))
+    return false
+  end
+  local buf, err = side_buffer(other == 'old' and change.old_path or change.path, review.rev_for(state.tour.diff, other))
+  if not buf then
+    notify(err, vim.log.levels.WARN)
+    return false
+  end
+  render.clear_diff()
+  local win = playback_win()
+  -- Old on the left, the way every diff tool lays it out.
+  local split = vim.api.nvim_open_win(buf, false, { split = other == 'old' and 'left' or 'right', win = win })
+  for _, w in ipairs { win, split } do
+    vim.api.nvim_win_call(w, function()
+      vim.cmd 'diffthis'
+    end)
+  end
+  state.split = split
+  return true
+end
+
+--- `:TourDiff` -- side by side on, or off. It stays on as you step.
+function M.toggle_split()
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  if not state.tour.diff then
+    return notify('this tour is not about a diff (it has no `diff` field)')
+  end
+  state.split_mode = not state.split_mode
+  M.goto_step(state.index)
+end
+
+--- `:TourChanges` -- every hunk of the diff in the quickfix list, each with
+--- the steps that explain it, so the change can be read in its own order and
+--- the explanation found from any line of it.
+---@return integer count
+function M.changes_quickfix()
+  if not state then
+    notify('no tour is active', vim.log.levels.WARN)
+    return 0
+  end
+  if not state.tour.diff then
+    notify 'this tour is not about a diff (it has no `diff` field)'
+    return 0
+  end
+  local review = require 'tour.review'
+  local coverage, err = review.coverage(state.tour, state.root)
+  if not coverage then
+    notify(err, vim.log.levels.WARN)
+    return 0
+  end
+  local items = {}
+  for _, c in ipairs(coverage) do
+    local change, h = c.file.change, c.hunk
+    local deleted = change.status == 'D'
+    local buf = deleted and side_buffer(change.old_path, state.tour.diff.base)
+      or side_buffer(change.path, state.tour.diff.head)
+    local by = #c.steps > 0 and ('step ' .. table.concat(c.steps, ', ')) or 'unexplained'
+    items[#items + 1] = {
+      bufnr = buf,
+      lnum = deleted and h.old_start or math.max(1, h.new_start),
+      text = string.format('[%s] %s %s', by, require('tour.git').header(h), review.gist(c.file, h)),
+      type = #c.steps > 0 and '' or 'W',
+    }
+  end
+  vim.fn.setqflist({}, ' ', { title = 'tour changes: ' .. state.tour.title, items = items })
+  return #items
 end
 
 --- Jump to step `index` of the active tour.
@@ -322,6 +460,9 @@ function M.goto_step(index)
   end
   state.index = index
   local step = steps[index]
+  if state.split then
+    close_split()
+  end
 
   local win = playback_win()
   vim.api.nvim_set_current_win(win)
@@ -329,8 +470,26 @@ function M.goto_step(index)
   local path = state.root .. '/' .. (step.file:gsub('^%./', ''))
   local broken, loc
 
-  local stat = vim.uv.fs_stat(path)
-  if not stat or stat.type == 'directory' then
+  local stat = not step.rev and vim.uv.fs_stat(path)
+  if step.rev then
+    -- A review tour's step reads its file at a revision: a read-only buffer
+    -- holding that version, not the file on disk.
+    local buf, berr = require('tour.review').buffer(state.root, step.rev, step.file)
+    if not buf then
+      broken = berr
+    else
+      pcall(vim.api.nvim_win_set_buf, win, buf)
+    end
+    if not broken then
+      local bufnr = vim.api.nvim_get_current_buf()
+      local resolved, rerr = resolve.step(step, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), vim.bo[bufnr].filetype)
+      if resolved then
+        loc = resolved
+      else
+        broken = rerr
+      end
+    end
+  elseif not stat or stat.type == 'directory' then
     broken = string.format('`%s` does not exist under %s', step.file, state.root)
   else
     local _, oerr = show_file(win, path)
@@ -380,6 +539,13 @@ function M.goto_step(index)
     end)
   end
 
+  -- A review tour draws its change into whichever side of the file the step
+  -- reads. Before the card, so the card's own virtual lines are placed after
+  -- the diff's at the same line and read first.
+  if state.tour.diff and not state.split_mode then
+    M.apply_diff(bufnr, step)
+  end
+
   -- A staged tour titles the card by chapter -- `Stage 2/5 — The wire · 3/4`
   -- -- so H/L reads as walking one explanation, not hopping between eleven.
   -- A tour without `stage` fields keeps the old step numbering.
@@ -419,6 +585,7 @@ function M.goto_step(index)
     broken = broken,
     map = map,
     diagram = state.diagram,
+    float = state.split_mode,
   }
 
   -- Experimental. Two attention aids, both driven by the step's scope and
@@ -481,6 +648,12 @@ function M.goto_step(index)
     render.apply_notes(bufnr, placed)
   else
     render.clear_notes()
+  end
+
+  if state.split_mode and not broken and not open_split(step) then
+    -- Nothing to put beside this step (its file is not in the diff, say);
+    -- stay side by side for the steps that have one.
+    render.clear_diff()
   end
 
   if broken then
@@ -581,7 +754,7 @@ function M.diagram_status(step, index, loc, broken)
       local nloc = resolve.locate(node, root)
       if not nloc then
         status[node] = 'broken'
-      elseif not broken and loc and same_file(node.file, step.file) and nloc.line == loc.line then
+      elseif not broken and loc and same_file(node.file, step.file) and node.rev == step.rev and nloc.line == loc.line then
         status[node] = 'here'
       end
     end
@@ -618,6 +791,19 @@ function M.open_node(node)
   local loc, err = resolve.locate(node, state.root)
   if not loc then
     return notify(string.format('diagram node "%s": %s', node.label, err), vim.log.levels.WARN)
+  end
+  if node.rev then
+    -- Code at a revision lives in a revision buffer, not the file on disk.
+    local buf, berr = require('tour.review').buffer(state.root, node.rev, node.file)
+    if not buf then
+      return notify(string.format('diagram node "%s": %s', node.label, berr), vim.log.levels.WARN)
+    end
+    local win = playback_win()
+    vim.api.nvim_set_current_win(win)
+    vim.cmd "normal! m'"
+    vim.api.nvim_win_set_buf(win, buf)
+    vim.api.nvim_win_set_cursor(win, { loc.line, loc.col })
+    return
   end
   M.open_target(node.file .. ':' .. loc.line)
 end
@@ -710,7 +896,13 @@ function M.status()
   end
   local step = state.tour.steps[state.index]
   local title = step and step.title or state.tour.title
-  return string.format('Tour %d/%d%s', state.index, #state.tour.steps, title and (' — ' .. title) or '')
+  local side = ''
+  if state.tour.diff and step then
+    -- Which version of the file you are looking at is not obvious from the
+    -- code, and reading the old side for the new one is the mistake to avoid.
+    side = string.format('  [%s · %s]', step.side == 'old' and 'before' or 'after', require('tour.git').short(step.rev))
+  end
+  return string.format('Tour %d/%d%s%s', state.index, #state.tour.steps, title and (' — ' .. title) or '', side)
 end
 
 --- Every step of the active tour as quickfix entries, so `:cnext` walks it.
@@ -725,7 +917,8 @@ function M.to_quickfix()
     local loc = resolve.locate(step, state.root)
     local label = step.title or (vim.split(step.description, '\n', { plain = true })[1] or '')
     items[#items + 1] = {
-      filename = state.root .. '/' .. (step.file:gsub('^%./', '')),
+      filename = not step.rev and state.root .. '/' .. (step.file:gsub('^%./', '')) or nil,
+      bufnr = step.rev and require('tour.review').buffer(state.root, step.rev, step.file) or nil,
       lnum = loc and loc.line or 1,
       col = (loc and loc.col or 0) + 1,
       text = string.format('%d. %s', i, vim.trim((label:gsub('[`*_#]', '')))),
@@ -845,6 +1038,8 @@ function M.start(tour)
     M.stop(true)
   end
   render.setup_highlights()
+  -- A review tour naming `HEAD` or a branch reads it as it is now.
+  require('tour.git').reset()
   state = {
     tour = tour,
     index = 0,
@@ -856,7 +1051,10 @@ function M.start(tour)
   apply_mappings()
   setup_autocmds()
 
-  if tour.description and tour.description ~= '' then
+  if tour.diff then
+    local git = require 'tour.git'
+    notify(string.format('%s — explaining %s..%s', tour.title, git.short(tour.diff.base), git.short(tour.diff.head)))
+  elseif tour.description and tour.description ~= '' then
     notify(string.format('%s — %s', tour.title, tour.description:gsub('%s+', ' ')))
   else
     notify(tour.title)
@@ -894,6 +1092,9 @@ function M.stop(quiet)
       notify 'no tour is active'
     end
     return
+  end
+  if state.split then
+    close_split()
   end
   render.dismiss()
   render.clear_all()

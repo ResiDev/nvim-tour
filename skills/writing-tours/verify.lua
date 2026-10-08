@@ -81,6 +81,9 @@ if not plugin then
 end
 
 vim.opt.runtimepath:prepend(plugin)
+if not vim.uv.fs_stat(plugin .. '/lua/tour/review.lua') then
+  io.stderr:write 'verify: this tour.nvim predates review tours; a `diff` field will be ignored.\n'
+end
 local check = require 'tour.check'
 local preview = require 'tour.preview'
 local session = require 'tour.session'

@@ -23,6 +23,19 @@ function M.cards(tour, root, columns)
   local session = require 'tour.session'
   local cfg = require('tour').config.ui
 
+  -- A review tour prints, under each card, the hunks the step explains: the
+  -- author's check that the prose sits on the change it is about.
+  local by_step = {}
+  if tour.diff then
+    local review = require 'tour.review'
+    for _, c in ipairs(review.coverage(tour, root) or {}) do
+      for _, i in ipairs(c.steps) do
+        by_step[i] = by_step[i] or {}
+        table.insert(by_step[i], c)
+      end
+    end
+  end
+
   local out = {}
   for i, step in ipairs(tour.steps) do
     local loc, broken = resolve.locate(step, root)
@@ -54,11 +67,29 @@ function M.cards(tour, root, columns)
       highlight_code = false,
       diagram = drawn,
     }
-    out[#out + 1] = string.format('%s:%s', step.file, loc and loc.line or '?')
+    local where = string.format('%s:%s', step.file, loc and loc.line or '?')
+    if tour.diff then
+      local git = require 'tour.git'
+      where = string.format('%s  (%s side, %s)', where, step.side or 'new', git.short(step.rev))
+    end
+    out[#out + 1] = where
     for _, chunks in ipairs(lines) do
       out[#out + 1] = table.concat(vim.tbl_map(function(c)
         return c[1]
       end, chunks))
+    end
+    if tour.diff then
+      local review = require 'tour.review'
+      local hunks = by_step[i] or {}
+      if #hunks == 0 then
+        out[#out + 1] = '  (explains no hunk of the diff)'
+      end
+      for _, c in ipairs(hunks) do
+        out[#out + 1] = '  ' .. c.file.change.path
+        for _, line in ipairs(review.unified(c.file, c.hunk, 12)) do
+          out[#out + 1] = '  ' .. line
+        end
+      end
     end
     out[#out + 1] = ''
   end

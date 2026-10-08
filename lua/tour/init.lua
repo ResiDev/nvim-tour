@@ -217,6 +217,19 @@ function M.quickfix()
   end
 end
 
+--- Review tours: the step's file before and after, side by side.
+function M.toggle_diff()
+  require('tour.session').toggle_split()
+end
+
+--- Review tours: every hunk of the diff in the quickfix list, with the steps
+--- that explain it.
+function M.changes()
+  if require('tour.session').changes_quickfix() > 0 then
+    vim.cmd 'copen'
+  end
+end
+
 --- `Tour 3/11 — The wire`, for a statusline. Empty when no tour is playing.
 ---@return string
 function M.status()

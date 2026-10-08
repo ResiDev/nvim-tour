@@ -624,13 +624,23 @@ local function filetype(path)
   return ok and ft or nil
 end
 
---- Resolve a step against a file on disk, rooted at `root`.
+--- Resolve a step against its file, rooted at `root`: on disk, or at the
+--- revision `step.rev` names when a review tour set one.
 ---@param step tour.Step
 ---@param root string
 ---@return tour.Location|nil, string|nil
 function M.locate(step, root)
   local path = root .. '/' .. (step.file:gsub('^%./', ''))
-  local lines, err = M.read_lines(path)
+  local lines, err
+  if step.rev then
+    -- A review tour's anchor reads its file at a revision, not on disk.
+    lines, err = require('tour.git').show(root, step.rev, step.file)
+    if not lines then
+      return nil, err
+    end
+  else
+    lines, err = M.read_lines(path)
+  end
   if not lines then
     return nil, string.format('%s: %s', step.file, err)
   end

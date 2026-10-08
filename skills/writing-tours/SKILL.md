@@ -1,6 +1,6 @@
 ---
 name: writing-tours
-description: Write a playable code tour (.tours/*.tour, CodeTour format) instead of prose full of file:line references. Use when asked to explain how a flow works across several files, how a subsystem fits together, or to "write a tour" — the user plays it in their editor with tour.nvim or VS Code CodeTour.
+description: Write a playable code tour (.tours/*.tour, CodeTour format) instead of prose full of file:line references. Use when asked to explain how a flow works across several files, how a subsystem fits together, or to "write a tour"; and to explain a change — a branch, PR, commit or uncommitted diff — as a review tour pinned to it. The user plays it in their editor with tour.nvim or VS Code CodeTour.
 ---
 
 # Writing code tours
@@ -229,6 +229,78 @@ is drawn simpler — labels shortened, then a right flow redrawn down, then a
 plain list — with a note under it saying so. Check the result with
 `:TourPreview` (below) and shrink the diagram until it draws without a note.
 
+## Review tours — explaining a change
+
+When asked to explain a diff — a branch, a PR, a commit range, uncommitted
+work, "what changed and why" — write a **review tour**: a tour pinned to the
+diff. The reader plays it and lands in each changed file with the change drawn
+into the code (changed lines washed, removed lines shown in place) and your
+explanation beside it. `:TourDiff` puts the before and after side by side, and
+`:TourChanges` lists every hunk with the steps that explain it.
+
+**Pick the revisions yourself**, with git:
+
+| Explaining | `base` | `head` |
+| --- | --- | --- |
+| a branch against main | `git merge-base main HEAD` | `git rev-parse HEAD` |
+| one commit | `git rev-parse <sha>^` | `git rev-parse <sha>` |
+| uncommitted work | `git rev-parse HEAD` | leave `head` out — the working tree |
+
+Write full commit ids, not branch names: a tour pinned to `main` changes
+meaning the next time someone pushes. Then read the change with
+`git diff --stat <base> <head>` and `git diff <base> <head>`.
+
+```json
+{
+  "title": "Bounded cache",
+  "description": "The cache now evicts the oldest entry past a limit.",
+  "diff": {
+    "base": "4f1c2a9e0b7d3c6a5e8f9a0b1c2d3e4f5a6b7c8d",
+    "head": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+    "ignore": ["package-lock.json", "*.snap"]
+  },
+  "steps": [
+    {
+      "stage": "Entries carry their own metadata",
+      "file": "src/cache.lua",
+      "symbol": "M.set",
+      "description": "Values are stored wrapped, so each entry can carry its hit count."
+    },
+    {
+      "file": "src/cache.lua",
+      "symbol": "M.get",
+      "description": "Reads unwrap the entry and count the hit.",
+      "notes": [{ "text": "  return entry.value", "note": "callers still get the bare value" }]
+    },
+    {
+      "stage": "Eviction replaces clear",
+      "file": "src/cache.lua",
+      "side": "old",
+      "symbol": "M.clear",
+      "description": "`clear` is gone: nothing called it once eviction existed."
+    }
+  ]
+}
+```
+
+- **Group by intent, not by file.** A stage is one reason for the change
+  ("entries carry metadata", "eviction replaces clear"), told across every file
+  that reason touched. Order: the core change first, then what it forced, then
+  the mechanical rest (renames, tests, config).
+- **Anchors read one side of the diff.** By default the new side — the code
+  after the change. `"side": "old"` reads the code before it: the only way to
+  point at something the change deleted. Quote lines as they read *on that
+  side*. Diagram nodes take `side` too (they default to their step's), so a
+  `calls` diagram can show the old call path next to the new one.
+- **Every hunk must be explained.** A step explains the hunks its anchor's
+  scope overlaps (the enclosing function, or the paragraph), plus the hunk on
+  each of its margin notes' lines — use notes to cover a scatter of small
+  edits, like a rename's call sites, inside one step. Files that need no
+  explanation (lockfiles, generated code, snapshots) go in `diff.ignore`. The
+  check below names each `unexplained:` hunk; cover it or ignore it.
+- **Say why, not what.** The reader sees what changed in the diff. Your prose
+  says why: the problem, the decision, what would break without it.
+
 ## Verify — the tour is not done until this passes
 
 From the repo root, with this skill's directory in place of `<skill-dir>`:
@@ -242,7 +314,8 @@ The script finds tour.nvim on its own (the runtimepath, then the usual plugin
 manager directories; set `TOUR_NVIM=/path/to/tour.nvim` if it cannot), then:
 
 1. **Checks** every anchor, link, margin note and diagram node, naming each one
-   that does not resolve. Exit status 1 if any fail — fix them and re-run. A
+   that does not resolve — and for a review tour, that both revisions exist and
+   every hunk is explained (`unexplained:` lines). Exit status 1 if any fail — fix them and re-run. A
    tour whose anchors do not resolve is worse than no tour: it sends the reader
    to the wrong line with confident prose attached. `warn` lines do not fail
    the check; they name diagrams being drawn simpler than written — shrink them.
@@ -251,6 +324,10 @@ manager directories; set `TOUR_NVIM=/path/to/tour.nvim` if it cannot), then:
    cannot see the editor; this is how you read your tour back. Look at each
    diagram: is it the shape you meant, are labels whole, is there a
    `(… shortened …)` or `(… shown as a list)` note under it?
+   For a review tour it also prints, under each card, the hunks that step
+   explains: check each step sits on the change its prose is about. A card
+   followed by `(explains no hunk of the diff)` is anchored beside the change,
+   not on it.
 
 Exit status 2 means tour.nvim was not found. If `nvim` is not installed at
 all, or the plugin is not on this machine, say so: the tour is unverified, and

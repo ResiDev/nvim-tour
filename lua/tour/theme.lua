@@ -92,9 +92,16 @@ function M.palette()
   local warn_fg = first_fg { 'DiagnosticWarn', 'WarningMsg' } or (dark and 0xe0af68 or 0xb8860b)
   local ok_fg = first_fg { 'DiagnosticOk', 'DiagnosticHint', 'String' } or (dark and 0x9ece6a or 0x3a7a33)
 
+  -- What a diff is drawn in: the scheme's own added/removed colours, which
+  -- every modern scheme defines for gitsigns and friends.
+  local added = first_fg { 'Added', 'diffAdded', 'GitSignsAdd', 'DiffAdd' } or ok_fg
+  local removed = first_fg { 'Removed', 'diffRemoved', 'GitSignsDelete', 'DiffDelete' } or error_fg
+
   return {
     bg = bg,
     fg = fg,
+    added = added,
+    removed = removed,
     accent = accent,
     muted = muted,
     code = code,
@@ -197,6 +204,25 @@ function M.groups(p, style)
   groups.TourDiagramHint = on_card { fg = M.blend(p.muted, base, 0.75) }
   groups.TourDiagramHere =
     on_card { fg = p.accent, bold = true, bg = p.bg and M.blend(p.accent, card or p.bg, 0.16) or nil }
+
+  -- Review tours draw their diff into the code: a wash on the lines the change
+  -- touched, a firmer one on the part of a line that changed. A wash and not
+  -- `DiffAdd`, which in many schemes is loud enough to drown the anchor.
+  local added = p.added or (p.dark and 0x9ece6a or 0x3a7a33)
+  local removed = p.removed or p.error
+  if p.bg then
+    groups.TourDiffAdd = { bg = M.blend(added, p.bg, 0.13) }
+    groups.TourDiffAddText = { bg = M.blend(added, p.bg, 0.30) }
+    groups.TourDiffDelete = { bg = M.blend(removed, p.bg, 0.13), fg = M.blend(p.fg, p.bg, 0.75) }
+    groups.TourDiffDeleteText = { bg = M.blend(removed, p.bg, 0.30), fg = M.blend(p.fg, p.bg, 0.85) }
+  else
+    groups.TourDiffAdd = { fg = added }
+    groups.TourDiffAddText = { fg = added, bold = true, underline = true }
+    groups.TourDiffDelete = { fg = removed }
+    groups.TourDiffDeleteText = { fg = removed, bold = true, strikethrough = true }
+  end
+  groups.TourDiffAddSign = { fg = added }
+  groups.TourDiffDeleteSign = { fg = removed }
 
   -- How far a `text` anchor drifted, worst to best. A ramp rather than four
   -- unrelated colours: `DiagnosticInfo` would be the obvious fourth diagnostic

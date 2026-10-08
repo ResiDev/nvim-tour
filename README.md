@@ -63,6 +63,8 @@ Requires Neovim 0.10+. No dependencies.
 | `:TourFollow [n]` | Follow a link in the current step |
 | `:TourQuickfix` | Send the active tour to the quickfix list |
 | `:TourOpen` | Open the current step's prose in a focusable window |
+| `:TourDiff` | Review tours: the step's file before and after, side by side |
+| `:TourChanges` | Review tours: every hunk of the diff in the quickfix list, with the steps explaining it |
 
 While a tour is active:
 
@@ -469,6 +471,43 @@ extra and boxes cannot be crossed. Back edges and long edges need no special
 cases; a self-loop becomes a `↻ label` beside its box.
 
 Diagrams are a tour.nvim extension; VS Code ignores the field.
+
+### `diff` — a review tour, explaining a change
+
+A tour can be pinned to a diff and explain it — a branch, a commit, the work
+you have not committed yet — the way a reviewer wishes every PR came:
+
+```json
+{
+  "title": "Bounded cache",
+  "diff": { "base": "4f1c2a9…", "head": "9a8b7c6…", "ignore": ["*.lock"] },
+  "steps": [
+    { "stage": "Entries carry metadata", "file": "cache.lua", "symbol": "M.set",
+      "description": "Values are stored wrapped, so each can count its hits." },
+    { "stage": "Eviction replaces clear", "file": "cache.lua", "side": "old",
+      "symbol": "M.clear", "description": "`clear` is gone: nothing needed it." }
+  ]
+}
+```
+
+- `base` and `head` are any revisions git understands; leave `head` out to
+  explain the working tree. Prefer commit ids: a branch name moves.
+- A step reads the **new** side of its file by default, and the **old** side
+  with `"side": "old"` — the only place deleted code can still be pointed at.
+  An old-side step opens a read-only `tour://<rev>/<file>` buffer. Diagram
+  nodes take `side` too.
+- Wherever the tour lands, the change is drawn into the code: lines this side
+  has washed in its colour, the other side's lines hanging in place as virtual
+  lines, and the changed part of a rewritten line picked out on both.
+- `:TourDiff` puts the other side beside the step in Vim's own diff mode, and
+  stays on as you step; `:TourChanges` lists every hunk with the steps that
+  explain it.
+- `:TourCheck` also checks the diff: both revisions must exist, and **every
+  hunk must be explained** — overlapped by some step's scope (its enclosing
+  definition, or paragraph) or by one of its margin notes — unless its file is
+  in `ignore`. The tour directory is never part of the change.
+
+Only git and Neovim's own diff are used — no other plugin.
 
 ### Links
 
