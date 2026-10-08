@@ -83,6 +83,16 @@ optional.
 :TourCheck [{name}]     Resolve every anchor of every tour without playing
                         them. See |tour-check|.
 
+                                                                *:TourPreview*
+:TourPreview [{name}] [{columns}]
+                        Print every card of every tour (or of {name}) as text,
+                        exactly as it renders -- prose wrapped, diagrams laid
+                        out -- at {columns} wide (default: the window, or 120
+                        headless). For authors who cannot see the editor:
+                        `nvim --headless -c 'TourPreview my-tour' -c 'qall'`.
+                        The writing-tours skill ships the same check and
+                        preview as `verify.lua`, run with `nvim -l`.
+
                                                                  *:TourFollow*
 :TourFollow [{n}]       Follow a link in the current step's prose. With no
                         argument, follows the only link or asks. See

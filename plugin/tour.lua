@@ -50,6 +50,10 @@ vim.api.nvim_create_user_command('TourCheck', function(opts)
   require('tour').check(opts.args ~= '' and opts.args or nil)
 end, { nargs = '?', complete = complete, desc = 'Resolve every anchor of every tour' })
 
+vim.api.nvim_create_user_command('TourPreview', function(opts)
+  require('tour.preview').command(opts.args)
+end, { nargs = '*', complete = complete, desc = "Print a tour's cards, diagrams included, as text" })
+
 vim.api.nvim_create_user_command('TourFollow', function(opts)
   require('tour').follow(tonumber(opts.args))
 end, { nargs = '?', desc = 'Follow a link in the current step' })

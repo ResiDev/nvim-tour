@@ -127,6 +127,24 @@ function M.check_diagram(step, root, step_count)
   return problems
 end
 
+--- How a step's diagram fares in a typical card. Not a defect -- the reader
+--- is told under the picture -- but an author should hear that the diagram
+--- they wrote is being drawn simpler than they meant, so these are warnings.
+--- 116 columns: the room in a 120-column window, the width `:TourPreview`
+--- assumes headless.
+---@param step tour.Step
+---@return string[] warnings
+function M.diagram_warnings(step)
+  if not step.diagram then
+    return {}
+  end
+  local r = require('tour.diagram').render(step.diagram, { max_width = 116 })
+  if r.degraded then
+    return { string.format('diagram %s at 116 columns', r.degraded) }
+  end
+  return {}
+end
+
 --- Resolve every anchor of every tour.
 ---@param only string|nil restrict to one tour by name
 ---@return { ok: boolean, root: string, dir: string, tours: tour.TourReport[], problems: integer }
@@ -168,6 +186,7 @@ function M.run(only)
             links = link_problems,
             notes = note_problems,
             diagram = diagram_problems,
+            warnings = M.diagram_warnings(step),
           }
         end
         report.tours[#report.tours + 1] =
@@ -216,6 +235,9 @@ function M.format(report)
           for _, problem in ipairs(list) do
             out[#out + 1] = string.format('       step %d (%s): %s', step.index, step.file, problem)
           end
+        end
+        for _, warning in ipairs(step.warnings or {}) do
+          out[#out + 1] = string.format('  warn step %d (%s): %s', step.index, step.file, warning)
         end
       end
     end

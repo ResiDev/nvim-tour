@@ -495,23 +495,41 @@ local function place_label(c, g, path, label, prefer_vertical)
   for i = 2, #path - 1 do
     order[#order + 1] = i
   end
-  -- An edge of one or two cells has no interior; its ends will have to do.
-  if #order == 0 then
-    for i = 1, #path do
-      order[#order + 1] = i
-    end
-  end
   table.sort(order, function(a, b)
     return math.abs(a - mid) < math.abs(b - mid)
   end)
+  -- The ends last: in a tight gap the only straight run beside which a label
+  -- can sit may be the cell just above the arrowhead, and a label beside the
+  -- line reads far better than one squeezed between two branches.
+  order[#order + 1] = #path
+  if #path > 1 then
+    order[#order + 1] = 1
+  end
 
+  -- A run that has bent away from where the edge started gets its label on
+  -- the outside of the bend: two branches fanning out would otherwise put both
+  -- labels in the gap between them, reading as one.
+  local start_col = path[1][2]
   local function try_vertical(r, col)
-    if run_free(c, g, r, col + 1, col + 2 + w) then
-      return r, col + 2
+    local right = function()
+      if run_free(c, g, r, col + 1, col + 2 + w) then
+        return r, col + 2
+      end
     end
-    if run_free(c, g, r, col - 2 - w, col - 1) then
-      return r, col - 1 - w
+    local left = function()
+      if run_free(c, g, r, col - 2 - w, col - 1) then
+        return r, col - 1 - w
+      end
     end
+    local first, second = right, left
+    if col < start_col then
+      first, second = left, right
+    end
+    local lr, lc = first()
+    if lr then
+      return lr, lc
+    end
+    return second()
   end
   local function try_horizontal(r, col)
     for _, row in ipairs { r - 1, r + 1 } do

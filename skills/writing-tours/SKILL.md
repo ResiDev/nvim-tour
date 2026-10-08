@@ -75,30 +75,7 @@ Per step: `file` and `description` are required. Anchors, in resolution order:
 definition's name, Treesitter-resolved), `selection` (1-based start/end
 positions), `line` (1-indexed). `notes` is optional: short remarks pinned to
 individual lines, rendered at the end of those lines while the step shows.
-
-A step may also carry a `diagram`, drawn inside its card under the prose:
-
-```json
-"diagram": {
-  "kind": "flow",
-  "direction": "down",
-  "nodes": [
-    { "id": "list", "label": "listDecks", "file": "convex/decks/list.ts", "text": "export const listDecks = query({" },
-    { "id": "tile", "label": "DeckTile", "file": "src/components/DeckTile.tsx", "symbol": "DeckTile" },
-    { "id": "db", "label": "decks table" }
-  ],
-  "edges": [
-    { "from": "db", "to": "list", "label": "rows" },
-    { "from": "list", "to": "tile", "label": "row.deck" }
-  ]
-}
-```
-
-Kinds: `flow` (`nodes` + `edges`, each edge `from`/`to`/optional `label`,
-`dashed`; `direction` `down` or `right`), `sequence` (`participants` with
-`id`/`label`, `messages` with `from`/`to`/`label`/optional `reply: true`),
-`calls` (`root`: a node with nested `children`, no ids). Nodes take the same
-anchors as steps, or `"step": n` to link to a step.
+`diagram` is optional: a picture drawn in the card — see **Diagrams** below.
 
 ## Rules
 
@@ -152,18 +129,6 @@ anchors as steps, or `"step": n` to link to a step.
   give `line` as a tie-break, keep `note` to one short clause. A note is for a
   line worth a clause; a line worth a sentence is the anchor of the next part.
   Dead notes fail verification like dead anchors.
-- **Draw a `diagram` when the point is a shape**, not when it is a line. A
-  stage's opening part is the usual home: the picture frames the walk the
-  later parts make through the code. Use `flow` for data or control flow and
-  state machines (`direction: "right"` for short pipelines), `sequence` for
-  who-calls-whom over time and request/response, `calls` for a call tree from
-  an entry point. Anchor every node that is real code (`file` + `text` or
-  `symbol`, exactly like a step), or point it at a step with `"step": 4`; a
-  node with neither is a plain label — fine for "user" or "disk". Keep it
-  small: 3–8 nodes, labels of a word or two, edge labels short. A diagram
-  restating what the parts already walk in order adds nothing — draw the
-  branch, the cycle, the fan-out, the thing a list of steps cannot show.
-  Dead diagram nodes fail verification like dead anchors.
 - **Link related places** in a description with `[label](path/to/file.ts)`,
   `[label](path/to/file.ts:42)`, `[label](path/to/file.ts#pattern)`, or
   `[label](#4)` to point at another step. The label is what shows; the target
@@ -173,17 +138,124 @@ anchors as steps, or `"step": n` to link to a step.
 - 3–7 stages of 1–5 parts each. Longer than that and it is a document, not a
   tour.
 
-## Verify — the tour is not done until this passes
+## Diagrams — when the point is a shape
 
-```sh
-nvim --headless -c 'TourCheck' -c 'qall'
+A step may carry a `diagram`, drawn in box-drawing characters inside its card,
+under the prose. You describe the structure; tour.nvim lays it out, routes the
+arrows and fits it to the reader's window. **Never draw ASCII art yourself** —
+not in a `diagram`, not in a fenced block in a description. Hand-drawn art
+misaligns, cannot be followed, and is never checked.
+
+**When to draw one.** When a list of steps cannot show the point: a branch, a
+fan-out or fan-in, a cycle or retry, a state machine, who-calls-whom over time,
+a call tree. Not when the parts already walk the same chain in order — a
+picture of `a → b → c` above three parts that go a, b, c adds nothing. The
+usual home is a stage's **opening part**: the picture frames the walk its later
+parts make. One diagram per stage at most; most tours need one or two.
+
+**Pick the kind by the question:**
+
+| The question | `kind` |
+| --- | --- |
+| What does this entry point end up calling? | `calls` |
+| Who talks to whom, in what order? Request/response, async handoffs | `sequence` |
+| Where does data or control go — branches, loops, states? | `flow` |
+
+**Every node that is real code gets an anchor**, exactly like a step: `file`
+plus `text` (quoted verbatim) or `symbol`. Or `"step": 4` to link to a step of
+this tour. A node with neither is a plain label — fine for things that are not
+code: "user", "disk", "the network". The reader can follow every anchored node
+(Enter, or gO then Tab), the node for the step's own code is drawn bold, and a
+node whose code has gone is drawn red and fails verification.
+
+```json
+"diagram": {
+  "kind": "flow",
+  "direction": "down",
+  "nodes": [
+    { "id": "db", "label": "decks table" },
+    { "id": "list", "label": "listDecks", "file": "convex/decks/list.ts", "text": "export const listDecks = query({" },
+    { "id": "tile", "label": "DeckTile", "file": "src/components/DeckTile.tsx", "symbol": "DeckTile" },
+    { "id": "empty", "label": "EmptyState", "file": "src/components/EmptyState.tsx", "symbol": "EmptyState" }
+  ],
+  "edges": [
+    { "from": "db", "to": "list", "label": "rows" },
+    { "from": "list", "to": "tile", "label": "row.deck" },
+    { "from": "list", "to": "empty", "label": "none", "dashed": true }
+  ]
+}
 ```
 
-This resolves every anchor, link, note and diagram node of every tour in the repo, prints a
-report, and exits non-zero naming the offending steps if any fail. Fix and
-re-run until it passes. A tour whose anchors do not resolve is worse than no
-tour, because it sends the reader to the wrong line with confident prose
-attached.
+```json
+"diagram": {
+  "kind": "sequence",
+  "participants": [
+    { "id": "ui", "label": "DeckTile", "file": "src/components/DeckTile.tsx", "symbol": "DeckTile" },
+    { "id": "api", "label": "listDecks", "file": "convex/decks/list.ts", "text": "export const listDecks = query({" }
+  ],
+  "messages": [
+    { "from": "ui", "to": "api", "label": "useQuery" },
+    { "from": "api", "to": "api", "label": "aggregate" },
+    { "from": "api", "to": "ui", "label": "row.deck[]", "reply": true }
+  ]
+}
+```
+
+```json
+"diagram": {
+  "kind": "calls",
+  "root": {
+    "label": "listDecks", "file": "convex/decks/list.ts", "text": "export const listDecks = query({",
+    "children": [
+      { "label": "requireUser", "file": "convex/auth.ts", "symbol": "requireUser" },
+      { "label": "aggregate", "file": "convex/decks/stats.ts", "symbol": "aggregate" }
+    ]
+  }
+}
+```
+
+Fields: `flow` takes `nodes` (each with a unique `id`) and `edges` (`from`,
+`to`, optional `label`, `dashed`), and `direction` `"down"` (default) or
+`"right"` — right only for short pipelines of 3–5 nodes; it is redrawn down
+when it does not fit. A `flow` label may span two lines with `\n`. `sequence`
+takes `participants` (with `id`) and `messages` in time order (`from`, `to`,
+`label`, `reply: true` for a dashed return; `from` = `to` for a self-call).
+`calls` takes a `root` node with nested `children`; no ids.
+
+**Keep it small, or it degrades.** 3–8 nodes. Node labels of one to three
+words — the function's name, not a sentence. Edge labels of one or two words.
+The card is at most as wide as the reader's window; a diagram that does not fit
+is drawn simpler — labels shortened, then a right flow redrawn down, then a
+plain list — with a note under it saying so. Check the result with
+`:TourPreview` (below) and shrink the diagram until it draws without a note.
+
+## Verify — the tour is not done until this passes
+
+From the repo root, with this skill's directory in place of `<skill-dir>`:
+
+```sh
+nvim -l <skill-dir>/verify.lua <tour-name>
+```
+
+`nvim -l` behaves the same on Linux, macOS and Windows and needs no shell.
+The script finds tour.nvim on its own (the runtimepath, then the usual plugin
+manager directories; set `TOUR_NVIM=/path/to/tour.nvim` if it cannot), then:
+
+1. **Checks** every anchor, link, margin note and diagram node, naming each one
+   that does not resolve. Exit status 1 if any fail — fix them and re-run. A
+   tour whose anchors do not resolve is worse than no tour: it sends the reader
+   to the wrong line with confident prose attached. `warn` lines do not fail
+   the check; they name diagrams being drawn simpler than written — shrink them.
+2. **Prints every card** as it will render — prose wrapped, diagrams laid out —
+   at 120 columns (`verify.lua <tour-name> 90` for a narrower window). You
+   cannot see the editor; this is how you read your tour back. Look at each
+   diagram: is it the shape you meant, are labels whole, is there a
+   `(… shortened …)` or `(… shown as a list)` note under it?
+
+Exit status 2 means tour.nvim was not found. If `nvim` is not installed at
+all, or the plugin is not on this machine, say so: the tour is unverified, and
+the user should run `:TourCheck` and `:TourPreview <tour-name>` in their editor,
+which do the same two things.
 
 If you edited the code a tour describes, re-run the check afterwards — `text`
 anchors tolerate drift and report a confidence score, but deleted or rewritten

@@ -221,8 +221,8 @@ t.describe('diagram: flow', function()
       ' ┌───────┐',
       ' │ parse │',
       ' └───┬───┘',
-      '     │ loc',
       '     │    ',
+      '     │ loc',
       '┌────▼───┐',
       '│ render │',
       '└────────┘',
@@ -447,5 +447,48 @@ t.describe('diagram: check', function()
     }, path)
     eq(check.step_line(path, 1), 5)
     eq(check.step_line(path, 2), 14)
+  end)
+end)
+
+t.describe('diagram: preview and warnings', function()
+  local preview = require 'tour.preview'
+  local repo = vim.fn.tempname()
+  vim.fn.mkdir(repo .. '/src', 'p')
+  vim.fn.writefile({ 'local M = {}', 'function M.go() end', 'return M' }, repo .. '/src/a.lua')
+
+  t.it('prints each card as it renders, diagram inside the borders', function()
+    local tour = parse.validate {
+      title = 'T',
+      steps = {
+        {
+          file = 'src/a.lua',
+          symbol = 'M.go',
+          title = 'Go',
+          description = 'Prose.',
+          diagram = { kind = 'calls', root = { label = 'main', children = { { label = 'go', file = 'src/a.lua', symbol = 'M.go' } } } },
+        },
+      },
+    }
+    local lines = preview.cards(tour, repo, 100)
+    eq(lines[1], 'src/a.lua:2')
+    contains(lines[2], 'Step 1/1 — Go')
+    local joined = table.concat(lines, '\n')
+    contains(joined, '└─ go')
+    contains(joined, 'Prose.')
+  end)
+
+  t.it('warns, without failing, when a diagram is drawn simpler than written', function()
+    local nodes, edges = {}, {}
+    for i = 1, 9 do
+      nodes[i] = n('n' .. i, 'a rather long node label number ' .. i)
+      if i > 1 then
+        edges[#edges + 1] = { from = 'n1', to = 'n' .. i }
+      end
+    end
+    local wide = { diagram = valid { kind = 'flow', nodes = nodes, edges = edges } }
+    local warnings = check.diagram_warnings(wide)
+    eq(#warnings, 1)
+    contains(warnings[1], 'at 116 columns')
+    eq(check.diagram_warnings { diagram = valid { kind = 'calls', root = { label = 'x' } } }, {})
   end)
 end)

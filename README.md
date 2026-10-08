@@ -34,6 +34,7 @@ Requires Neovim 0.10+. No dependencies.
       'TourList',
       'TourStop',
       'TourCheck',
+      'TourPreview',
       'TourFollow',
       'TourQuickfix',
       'TourOpen',
@@ -58,6 +59,7 @@ Requires Neovim 0.10+. No dependencies.
 | `:TourList` | Pick any step of the active tour and jump to it |
 | `:TourStop` | End the tour and clean up |
 | `:TourCheck [name]` | Resolve every anchor of every tour without playing them |
+| `:TourPreview [name] [columns]` | Print every card as text, diagrams included — for authors who cannot see the editor |
 | `:TourFollow [n]` | Follow a link in the current step |
 | `:TourQuickfix` | Send the active tour to the quickfix list |
 | `:TourOpen` | Open the current step's prose in a focusable window |
@@ -533,6 +535,12 @@ never appears. Re-run the copy when the skill changes.
 The agent picks it up when asked to explain a flow or write a tour, or invoke
 it explicitly with `/writing-tours`.
 
+The skill carries its own verifier, `verify.lua`, which the agent runs with
+`nvim -l` — the same on Linux, macOS and Windows, needing no shell and no user
+config. It finds tour.nvim on the runtimepath or in the usual plugin-manager
+directories (or `$TOUR_NVIM`), checks every anchor and diagram node, and prints
+every card as it will render, so the agent can read its diagrams back.
+
 For other agents (or if you prefer always-on instructions), drop this into your
 `CLAUDE.md` / `AGENTS.md`:
 
@@ -596,6 +604,12 @@ Rules:
   label is what shows; the target is followable.
 - Give every step a `title`; it is what shows in the step list and in the
   virtual text left behind after the prose is dismissed.
+- **When the point is a shape — a branch, a cycle, a fan-out, who calls whom —
+  add a `diagram` to the step** instead of drawing ASCII art: `"kind": "flow"`
+  (`nodes` with `id`/`label`, `edges` with `from`/`to`/`label`),
+  `"sequence"` (`participants`, `messages` in order) or `"calls"` (`root` with
+  nested `children`). Anchor every node that is real code like a step (`file`
+  plus `text` or `symbol`). 3–8 nodes, labels of a word or two.
 - 5–12 steps. Longer than that and it is a document, not a tour.
 
 **Then verify it, and do not tell me it is done until this passes:**
@@ -604,9 +618,14 @@ Rules:
 nvim --headless -c 'TourCheck' -c 'qall'
 ```
 
-It resolves every anchor and exits non-zero with the offending step numbers if
-any of them fail. A tour whose anchors do not resolve is worse than no tour,
-because it sends me to the wrong line with confident prose attached.
+It resolves every anchor and diagram node and exits non-zero with the offending
+step numbers if any of them fail. A tour whose anchors do not resolve is worse
+than no tour, because it sends me to the wrong line with confident prose
+attached. Then read the cards back as they will render, diagrams included:
+
+```sh
+nvim --headless -c 'TourPreview <name>' -c 'qall'
+```
 ````
 
 ## Dimming (experimental)
