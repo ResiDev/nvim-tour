@@ -292,12 +292,14 @@ meaning the next time someone pushes. Then read the change with
   point at something the change deleted. Quote lines as they read *on that
   side*. Diagram nodes take `side` too (they default to their step's), so a
   `calls` diagram can show the old call path next to the new one.
-- **Every hunk must be explained.** A step explains the hunks its anchor's
-  scope overlaps (the enclosing function, or the paragraph), plus the hunk on
-  each of its margin notes' lines — use notes to cover a scatter of small
-  edits, like a rename's call sites, inside one step. Files that need no
-  explanation (lockfiles, generated code, snapshots) go in `diff.ignore`. The
-  check below names each `unexplained:` hunk; cover it or ignore it.
+- **Explain the diff well; do not walk all of it.** Spend steps on what a
+  reviewer needs to understand: the core change, the decisions, the
+  non-obvious consequences. Leave mechanical edits (renames, formatting,
+  regenerated files) to the diff, or mention them in one step with margin
+  notes on a few examples. The check reports how many hunks the tour walks;
+  that is a hint for spotting a forgotten part, not a target. Files not worth
+  a glance (lockfiles, generated code, snapshots) can go in `diff.ignore` to
+  keep that count and `:TourChanges` honest.
 - **Say why, not what.** The reader sees what changed in the diff. Your prose
   says why: the problem, the decision, what would break without it.
 
@@ -314,8 +316,8 @@ The script finds tour.nvim on its own (the runtimepath, then the usual plugin
 manager directories; set `TOUR_NVIM=/path/to/tour.nvim` if it cannot), then:
 
 1. **Checks** every anchor, link, margin note and diagram node, naming each one
-   that does not resolve — and for a review tour, that both revisions exist and
-   every hunk is explained (`unexplained:` lines). Exit status 1 if any fail — fix them and re-run. A
+   that does not resolve — and for a review tour, that both revisions exist.
+   It also prints how many of the diff's hunks the tour walks. Exit status 1 if any fail — fix them and re-run. A
    tour whose anchors do not resolve is worse than no tour: it sends the reader
    to the wrong line with confident prose attached. `warn` lines do not fail
    the check; they name diagrams being drawn simpler than written — shrink them.

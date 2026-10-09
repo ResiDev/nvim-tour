@@ -146,17 +146,17 @@ function M.diagram_warnings(step)
   return {}
 end
 
---- A review tour against its diff: the revisions must exist, and every hunk
---- must be covered by a step -- a tour that skips part of the change is a
---- selection from it, not an explanation of it. Files the tour has no business
---- explaining (lockfiles, generated code) belong in `diff.ignore`.
+--- A review tour against its diff: the revisions must exist. How much of the
+--- change the tour touches is reported, not enforced -- a good explanation of
+--- a big diff walks what matters and leaves the mechanical rest to the diff.
+--- `:TourChanges` shows which hunks the tour leaves out.
 ---@param tour tour.Tour
 ---@param root string
----@return { error: string|nil, summary: string|nil, uncovered: { file: string, line: integer, text: string }[] }
+---@return { error: string|nil, summary: string|nil, untouched: { file: string, line: integer, text: string }[] }
 function M.check_review(tour, root)
   local git = require 'tour.git'
   local review = require 'tour.review'
-  local out = { uncovered = {} }
+  local out = { untouched = {} }
   local coverage, err = review.coverage(tour, root)
   if not coverage then
     out.error = 'diff: ' .. err
@@ -173,7 +173,7 @@ function M.check_review(tour, root)
       if c.file.change.status == 'D' then
         line = c.hunk.old_start
       end
-      out.uncovered[#out.uncovered + 1] = {
+      out.untouched[#out.untouched + 1] = {
         file = path,
         line = line,
         text = string.format('%s %s  %s', path, git.header(c.hunk), review.gist(c.file, c.hunk)),
@@ -181,7 +181,7 @@ function M.check_review(tour, root)
     end
   end
   out.summary = string.format(
-    'diff %s..%s: %d file%s, %d/%d hunks explained',
+    'diff %s..%s: %d file%s, %d/%d hunks walked by the tour',
     git.short(tour.diff.base),
     git.short(tour.diff.head),
     vim.tbl_count(files),
@@ -241,11 +241,10 @@ function M.run(only)
         if tour.diff then
           local review = M.check_review(tour, root)
           entry_report.review = review
-          local count = (review.error and 1 or 0) + #review.uncovered
-          if count > 0 then
+          if review.error then
             entry_report.ok = false
             report.ok = false
-            report.problems = report.problems + count
+            report.problems = report.problems + 1
           end
         end
         report.tours[#report.tours + 1] = entry_report
@@ -277,7 +276,7 @@ function M.format(report)
         bad = bad + #(step.links or {}) + #(step.notes or {}) + #(step.diagram or {})
       end
       if tour.review then
-        bad = bad + (tour.review.error and 1 or 0) + #tour.review.uncovered
+        bad = bad + (tour.review.error and 1 or 0)
       end
       out[#out + 1] = string.format(
         '%s %s: %d step%s, %d problem%s',
@@ -307,9 +306,6 @@ function M.format(report)
           out[#out + 1] = '       ' .. review.error
         else
           out[#out + 1] = '       ' .. review.summary
-        end
-        for _, u in ipairs(review.uncovered) do
-          out[#out + 1] = '       unexplained: ' .. u.text
         end
       end
     end
@@ -357,16 +353,6 @@ function M.quickfix(report)
     if tour.review then
       if tour.review.error then
         items[#items + 1] = { filename = tour.path, lnum = 1, text = tour.review.error, type = 'E' }
-      end
-      -- An unexplained hunk is fixed in the tour, but it is found in the code:
-      -- the entry lands on the change itself.
-      for _, u in ipairs(tour.review.uncovered) do
-        items[#items + 1] = {
-          filename = report.root .. '/' .. u.file,
-          lnum = u.line,
-          text = 'no step explains ' .. u.text,
-          type = 'W',
-        }
       end
     end
   end

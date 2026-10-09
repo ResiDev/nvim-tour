@@ -434,12 +434,11 @@ function M.changes_quickfix()
     local deleted = change.status == 'D'
     local buf = deleted and side_buffer(change.old_path, state.tour.diff.base)
       or side_buffer(change.path, state.tour.diff.head)
-    local by = #c.steps > 0 and ('step ' .. table.concat(c.steps, ', ')) or 'unexplained'
+    local by = #c.steps > 0 and ('step ' .. table.concat(c.steps, ', ')) or 'not in the tour'
     items[#items + 1] = {
       bufnr = buf,
       lnum = deleted and h.old_start or math.max(1, h.new_start),
       text = string.format('[%s] %s %s', by, require('tour.git').header(h), review.gist(c.file, h)),
-      type = #c.steps > 0 and '' or 'W',
     }
   end
   vim.fn.setqflist({}, ' ', { title = 'tour changes: ' .. state.tour.title, items = items })

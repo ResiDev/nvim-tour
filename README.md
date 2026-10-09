@@ -502,10 +502,11 @@ you have not committed yet — the way a reviewer wishes every PR came:
 - `:TourDiff` puts the other side beside the step in Vim's own diff mode, and
   stays on as you step; `:TourChanges` lists every hunk with the steps that
   explain it.
-- `:TourCheck` also checks the diff: both revisions must exist, and **every
-  hunk must be explained** — overlapped by some step's scope (its enclosing
-  definition, or paragraph) or by one of its margin notes — unless its file is
-  in `ignore`. The tour directory is never part of the change.
+- `:TourCheck` also checks that both revisions exist, and reports how many
+  of the diff's hunks the tour walks. That is information, not a rule: a good
+  review tour explains what matters and leaves the mechanical rest to the
+  diff. `:TourChanges` shows which hunks it leaves out. The tour directory is
+  never part of the change.
 
 Only git and Neovim's own diff are used — no other plugin.
 

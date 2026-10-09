@@ -241,7 +241,7 @@ t.describe('review: against a repository', function()
     eq(covered, { 0, 1, 1 })
   end)
 
-  t.it('reports unexplained hunks from :TourCheck', function()
+  t.it('reports how much of the diff the tour walks, without failing on it', function()
     vim.fn.mkdir(repo .. '/.tours', 'p')
     vim.fn.writefile({
       vim.json.encode {
@@ -259,13 +259,29 @@ t.describe('review: against a repository', function()
     local ok, report = pcall(require('tour.check').run, 'review')
     vim.cmd.cd(cwd)
     assert(ok, report)
-    falsy(report.ok)
+    truthy(report.ok, 'hunks the tour leaves out are not a failure')
     local lines = table.concat(require('tour.check').format(report), '\n')
-    contains(lines, 'diff HEAD~1..HEAD: 3 files, 3/5 hunks explained')
-    contains(lines, 'unexplained: cache.lua @@ -2,0 +3,1 @@  + local limit = 100')
-    contains(lines, 'unexplained: new.lua @@ -0,0 +1,1 @@  + return 2')
+    contains(lines, 'diff HEAD~1..HEAD: 3 files, 3/5 hunks walked by the tour')
+    eq(#report.tours[1].review.untouched, 2)
     -- The tour directory is never part of the change it explains.
     falsy(lines:find '.tours/review.tour', 'the tour file should not count as a change')
+  end)
+
+  t.it('fails when a revision does not exist', function()
+    vim.fn.writefile({
+      vim.json.encode {
+        title = 'Gone',
+        diff = { base = 'no-such-rev' },
+        steps = { { file = 'cache.lua', line = 1, description = 'd' } },
+      },
+    }, repo .. '/.tours/gone.tour')
+    local cwd = vim.fn.getcwd()
+    vim.cmd.cd(repo)
+    local report = require('tour.check').run 'gone'
+    vim.cmd.cd(cwd)
+    vim.fn.delete(repo .. '/.tours/gone.tour')
+    falsy(report.ok)
+    contains(table.concat(require('tour.check').format(report), '\n'), '`no-such-rev` is not a commit')
   end)
 
   t.it('prints the hunks each step explains in the preview', function()

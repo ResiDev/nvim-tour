@@ -475,14 +475,16 @@ live buffer, so edits since the tour was written show on the next visit.
 
                                                                 *:TourChanges*
 :TourChanges            Every hunk of the diff in the quickfix list, each
-                        labelled with the steps that explain it.
+                        labelled with the steps that walk it, or "not in
+                        the tour".
 
                                                         *tour-review-coverage*
-|:TourCheck| fails a review tour whose revisions do not exist, and names every
-hunk no step explains. A step explains the hunks that overlap its scope -- the
-definition enclosing its anchor, or its paragraph -- on its side, and the hunk
-on the line of each of its margin notes. |:TourPreview| prints, under each
-card, the hunks that step explains.
+|:TourCheck| fails a review tour whose revisions do not exist, and reports
+how many of the diff's hunks the tour walks -- a count, not a requirement. A
+step walks the hunks that overlap its scope (the definition enclosing its
+anchor, or its paragraph) on its side, and the hunk on the line of each of its
+margin notes. |:TourChanges| labels the rest "not in the tour". |:TourPreview|
+prints, under each card, the hunks that step walks.
 
 ==============================================================================
 LINKS                                                             *tour-links*

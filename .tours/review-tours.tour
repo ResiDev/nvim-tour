@@ -151,30 +151,8 @@
     },
     {
       "file": "lua/tour/session.lua",
-      "text": "  if state.split then",
-      "line": 460,
-      "description": "Leaving a step closes its split first, and stopping the tour closes it for good.",
-      "notes": [
-        { "text": "  if state.split then", "line": 1096, "note": "on :TourStop" }
-      ]
-    },
-    {
-      "file": "lua/tour/session.lua",
       "symbol": "M.changes_quickfix",
       "description": "`:TourChanges` turns it around: every hunk in the quickfix list, labelled with the steps that explain it — read the change in its own order, and find the explanation from any line of it."
-    },
-    {
-      "file": "lua/tour/init.lua",
-      "symbol": "M.toggle_diff",
-      "description": "Both are exposed on the Lua API and as commands.",
-      "notes": [
-        { "text": "function M.changes()", "note": ":TourChanges" }
-      ]
-    },
-    {
-      "file": "plugin/tour.lua",
-      "text": "vim.api.nvim_create_user_command('TourDiff', function()",
-      "description": "The commands themselves."
     },
     {
       "file": "lua/tour/session.lua",
