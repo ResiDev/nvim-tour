@@ -51,6 +51,10 @@ M.config = {
     --- (netrw, |gO|-style panels) train a hand to press for help. The footer
     --- teaches only the essentials and points here for the rest.
     help = 'g?',
+    --- The map: the whole tour zoomed out -- what it covers, where you are,
+    --- and a way to skip to any stage. `gm` (screen-line middle) is shadowed
+    --- only while the tour plays.
+    map = 'gm',
   },
 
   --- Lowest similarity a `text` anchor may resolve at. Above it the step plays
@@ -60,6 +64,10 @@ M.config = {
   match_floor = 0.6,
 
   ui = {
+    --- Open the map when a tour starts, so you know what is coming before the
+    --- first card -- for any tour with more than one stage or an `overview`.
+    map_on_start = true,
+
     --- Content width in columns. A value <= 1 is a fraction of `&columns`.
     width = 64,
 
@@ -228,6 +236,12 @@ function M.changes()
   if require('tour.session').changes_quickfix() > 0 then
     vim.cmd 'copen'
   end
+end
+
+--- The map of the active tour: what it covers, where you are, and a way to
+--- jump to any stage.
+function M.map()
+  require('tour.session').open_map()
 end
 
 --- `Tour 3/11 — The wire`, for a statusline. Empty when no tour is playing.

@@ -11,6 +11,27 @@
 
 local M = {}
 
+--- The tour's map, as plain lines, in a frame like the float's.
+---@param tour tour.Tour
+---@param root string
+---@param columns integer
+---@return string[]
+function M.map(tour, root, columns)
+  local map = require 'tour.map'
+  local width = math.min(columns - 8, 96)
+  local built = map.build(tour, root, { width = width })
+  local out = { '╭─ map: ' .. tour.title .. ' ' .. string.rep('─', math.max(0, width - 8 - vim.fn.strdisplaywidth(tour.title))) .. '╮' }
+  for _, line in ipairs(map.text(built)) do
+    out[#out + 1] = '│ ' .. line .. string.rep(' ', width - vim.fn.strdisplaywidth(line)) .. ' │'
+  end
+  out[#out + 1] = '╰' .. string.rep('─', width + 2) .. '╯'
+  if tour.overview and tour.overview.diagram and built.diagram and built.diagram.render.degraded then
+    out[#out + 1] = string.format('(overview diagram %s)', built.diagram.render.degraded)
+  end
+  out[#out + 1] = ''
+  return out
+end
+
 --- The cards of one tour, as plain lines.
 ---@param tour tour.Tour
 ---@param root string
@@ -121,6 +142,7 @@ function M.command(args)
       local tour, err = session.load(entry.path)
       out[#out + 1] = string.format('==== %s (%d columns)', entry.name, columns)
       if tour then
+        vim.list_extend(out, M.map(tour, session.root(), columns))
         vim.list_extend(out, M.cards(tour, session.root(), columns))
       else
         out[#out + 1] = 'does not parse: ' .. err

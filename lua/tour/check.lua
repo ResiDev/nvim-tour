@@ -238,6 +238,17 @@ function M.run(only)
           }
         end
         local entry_report = { name = entry.name, path = entry.path, title = tour.title, ok = tour_ok, steps = steps }
+        -- The overview's diagram is checked like a step's: a box pointing at
+        -- code that is gone is a dead anchor.
+        if tour.overview and tour.overview.diagram then
+          entry_report.overview = M.check_diagram({ diagram = tour.overview.diagram }, root, #tour.steps)
+          entry_report.overview_warnings = M.diagram_warnings { diagram = tour.overview.diagram }
+          if #entry_report.overview > 0 then
+            entry_report.ok = false
+            report.ok = false
+            report.problems = report.problems + #entry_report.overview
+          end
+        end
         if tour.diff then
           local review = M.check_review(tour, root)
           entry_report.review = review
@@ -278,6 +289,7 @@ function M.format(report)
       if tour.review then
         bad = bad + (tour.review.error and 1 or 0)
       end
+      bad = bad + #(tour.overview or {})
       out[#out + 1] = string.format(
         '%s %s: %d step%s, %d problem%s',
         bad == 0 and 'ok  ' or 'FAIL',
@@ -299,6 +311,12 @@ function M.format(report)
         for _, warning in ipairs(step.warnings or {}) do
           out[#out + 1] = string.format('  warn step %d (%s): %s', step.index, step.file, warning)
         end
+      end
+      for _, problem in ipairs(tour.overview or {}) do
+        out[#out + 1] = '       overview: ' .. problem
+      end
+      for _, warning in ipairs(tour.overview_warnings or {}) do
+        out[#out + 1] = '  warn overview: ' .. warning
       end
       local review = tour.review
       if review then

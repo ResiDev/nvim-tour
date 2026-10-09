@@ -420,6 +420,7 @@ local KEY_HELP = {
   { 'open', 'open the prose in a window you can enter' },
   { 'here', 'go back to the step you are on' },
   { 'dim', 'toggle focus (dimming)' },
+  { 'map', 'the map: every stage, and where you are' },
   { 'help', 'these keys' },
   { 'dismiss', 'dismiss the prose' },
 }

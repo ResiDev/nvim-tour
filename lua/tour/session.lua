@@ -156,6 +156,7 @@ local function apply_mappings()
     here = M.here,
     dim = M.toggle_dim,
     help = render.show_keys,
+    map = M.open_map,
   }
   for action, lhs in pairs(maps) do
     if actions[action] then
@@ -310,6 +311,35 @@ local function stage_siblings(bufnr, step, index)
   return out
 end
 
+--- Open the map. As a recap (past the last step) it says so in its title.
+---@param opts { recap: boolean|nil }|nil
+function M.open_map(opts)
+  if not state then
+    return notify('no tour is active', vim.log.levels.WARN)
+  end
+  opts = opts or {}
+  local map = require 'tour.map'
+  map.open {
+    tour = state.tour,
+    root = state.root,
+    current = not opts.recap and state.index or nil,
+    visited = state.visited,
+    title = opts.recap and (state.tour.title .. ' — that was the tour (:TourStop to finish)') or state.tour.title,
+    keys = vim.tbl_filter(function(k)
+      return type(k) == 'string'
+    end, (function()
+      local lhs = cfg().mappings.map
+      return type(lhs) == 'table' and lhs or { lhs }
+    end)()),
+    on_step = function(step)
+      M.goto_step(step)
+    end,
+    on_node = function(node)
+      M.open_node(node)
+    end,
+  }
+end
+
 --- Draw the tour's diff of `step.file` into `bufnr`, which holds the step's
 --- side of it. The new side of a working-tree diff is the live buffer, so the
 --- drawing follows edits made since the tour was written.
@@ -458,6 +488,8 @@ function M.goto_step(index)
     return
   end
   state.index = index
+  state.visited = state.visited or {}
+  state.visited[index] = true
   local step = steps[index]
   if state.split then
     close_split()
@@ -989,7 +1021,8 @@ function M.next()
     return notify('no tour is active', vim.log.levels.WARN)
   end
   if state.index >= #state.tour.steps then
-    return notify 'this is the last step (:TourStop to finish)'
+    -- Tell them what you told them: past the last step, the map again.
+    return M.open_map { recap = true }
   end
   M.goto_step(state.index + 1)
 end
@@ -1064,6 +1097,10 @@ function M.start(tour)
     notify(tour.title)
   end
   M.goto_step(1)
+  -- Tell them what you are going to tell them.
+  if cfg().ui.map_on_start and (#(tour.stages or {}) > 1 or tour.overview) then
+    M.open_map()
+  end
 end
 
 --- Start a tour by file name (or title).

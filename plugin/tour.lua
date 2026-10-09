@@ -66,6 +66,10 @@ vim.api.nvim_create_user_command('TourQuickfix', function()
   require('tour').quickfix()
 end, { desc = 'Send the active tour to the quickfix list' })
 
+vim.api.nvim_create_user_command('TourMap', function()
+  require('tour').map()
+end, { desc = 'The whole tour zoomed out: its stages, where you are, and a way to jump' })
+
 vim.api.nvim_create_user_command('TourDiff', function()
   require('tour').toggle_diff()
 end, { desc = 'Review tours: the step\'s file before and after, side by side' })

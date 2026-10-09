@@ -46,6 +46,11 @@
 ---@field stages tour.Stage[]   derived: grouping of steps into stages
 ---@field staged boolean        derived: whether any step carried a `stage` field
 ---@field diff tour.Diff|nil    set for a review tour: the change it explains
+---@field overview tour.Overview|nil  the author's zoomed-out view, shown on the map
+---
+---@class tour.Overview
+---@field description string    what the tour is about to tell, and in what order
+---@field diagram table|nil     how the stages fit together; nodes may link a `stage`
 ---
 ---@class tour.Diff
 ---@field base string           the revision before the change
@@ -349,6 +354,43 @@ local function rev_for(diff, side)
   return diff.head
 end
 
+--- The tour's `overview`: prose saying what the tour is about to tell, and
+--- optionally a diagram of how its stages fit together. A bare string is the
+--- prose alone.
+---@return tour.Overview|nil, string|nil
+local function validate_overview(raw, stages)
+  if raw == nil then
+    return nil
+  end
+  if type(raw) == 'string' then
+    raw = { description = raw }
+  end
+  if not is_object(raw) then
+    return fail('`overview` must be a string, or an object with `description` and an optional `diagram`')
+  end
+  local description = nilify(raw.description)
+  if type(description) ~= 'string' or description == '' then
+    return fail('`overview.description` must be a non-empty string')
+  end
+  local diagram
+  if nilify(raw.diagram) ~= nil then
+    local d, derr = require('tour.diagram').validate(raw.diagram)
+    if not d then
+      return fail('overview: diagram: %s', derr)
+    end
+    for _, node in ipairs(require('tour.diagram').nodes(d)) do
+      if node.stage then
+        if not stages[node.stage] then
+          return fail('overview: diagram node "%s" links stage %d of %d', node.label, node.stage, #stages)
+        end
+        node.step = stages[node.stage].from
+      end
+    end
+    diagram = d
+  end
+  return { description = description, diagram = diagram }
+end
+
 --- Validate an already-decoded tour table.
 ---@param raw any
 ---@return tour.Tour|nil, string|nil
@@ -415,7 +457,32 @@ function M.validate(raw)
   end
 
   local stages, staged = group_stages(steps)
-  return { title = title, description = description, steps = steps, stages = stages, staged = staged, diff = diff }
+
+  local overview, oerr = validate_overview(nilify(raw.overview), stages)
+  if oerr then
+    return nil, oerr
+  end
+  for i, step in ipairs(steps) do
+    for _, node in ipairs(step.diagram and require('tour.diagram').nodes(step.diagram) or {}) do
+      if node.stage then
+        local stage = stages[node.stage]
+        if not stage then
+          return fail('step %d: diagram node "%s" links stage %d of %d', i, node.label, node.stage, #stages)
+        end
+        node.step = stage.from
+      end
+    end
+  end
+
+  return {
+    title = title,
+    description = description,
+    steps = steps,
+    stages = stages,
+    staged = staged,
+    diff = diff,
+    overview = overview,
+  }
 end
 
 --- Decode and validate a `.tour` file's contents.

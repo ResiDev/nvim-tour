@@ -12,6 +12,7 @@ smoke:
 	@$(NVIM) --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua
 	@$(NVIM) --headless --clean -u tests/minimal_init.lua -l tests/diagram_smoke.lua
 	@$(NVIM) --headless --clean -u tests/minimal_init.lua -l tests/review_smoke.lua
+	@$(NVIM) --headless --clean -u tests/minimal_init.lua -l tests/map_smoke.lua
 
 check: test smoke
 

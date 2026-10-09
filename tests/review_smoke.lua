@@ -77,6 +77,8 @@ vim.fn.writefile({
 vim.cmd('cd ' .. vim.fn.fnameescape(repo))
 
 local tour = require 'tour'
+-- These walk the cards; the map that opens first has its own smoke test.
+tour.config.ui.map_on_start = false
 local session = require 'tour.session'
 local render = require 'tour.render'
 

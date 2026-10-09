@@ -32,6 +32,47 @@ So: **do not write a paragraph and anchor it once. Write each sentence where
 it belongs.** If a description mentions three places, that is a stage with
 three parts, not one step with three mentions.
 
+## The overview — write it first
+
+Tell them what you are going to tell them; tell them; tell them what you told
+them. The stages are the middle. The **map** is the other two: it opens when
+the tour starts, saying what is coming and in what order, comes back on `gm`
+as a table of contents to jump from, and opens again past the last step as the
+recap. Most of it is generated — one row per stage with its parts and files,
+the reader's progress, and for a review tour the lines each stage walks and
+what the tour leaves out. What you write is the top-level `overview`:
+
+```json
+"overview": {
+  "description": "A request arrives at the router, is checked by two middlewares, and lands in a handler that talks to the store. First the path it takes, then where it can be refused, then what the store promises.",
+  "diagram": {
+    "kind": "flow",
+    "direction": "right",
+    "nodes": [
+      { "id": "path", "label": "the path", "stage": 1 },
+      { "id": "refuse", "label": "refusals", "stage": 2 },
+      { "id": "store", "label": "the store", "stage": 3 }
+    ],
+    "edges": [
+      { "from": "path", "to": "refuse" },
+      { "from": "path", "to": "store" }
+    ]
+  }
+}
+```
+
+- **Write it before the stages, as their plan.** Two to four sentences: the
+  shape of the thing, then the order you will tell it in and why that order.
+  If you cannot write it, you do not have stages yet — you have a list of
+  places. `overview` may also be just that string.
+- **The diagram is optional**, and its boxes are *stages* (`"stage": 2`), not
+  code: how the parts of the explanation depend on each other. Draw one when
+  the stages are not simply a line; a straight chain adds nothing the table
+  does not already say.
+- **Stage titles are the table of contents.** They are what the reader scans
+  to decide where to jump: make each one a claim ("Eviction replaces clear"),
+  not a file name.
+
 ## Format
 
 JSON, CodeTour schema. A step carrying `stage` opens a stage; the steps after
@@ -321,7 +362,7 @@ manager directories; set `TOUR_NVIM=/path/to/tour.nvim` if it cannot), then:
    tour whose anchors do not resolve is worse than no tour: it sends the reader
    to the wrong line with confident prose attached. `warn` lines do not fail
    the check; they name diagrams being drawn simpler than written — shrink them.
-2. **Prints every card** as it will render — prose wrapped, diagrams laid out —
+2. **Prints the map, then every card** as it will render — prose wrapped, diagrams laid out —
    at 120 columns (`verify.lua <tour-name> 90` for a narrower window). You
    cannot see the editor; this is how you read your tour back. Look at each
    diagram: is it the shape you meant, are labels whole, is there a

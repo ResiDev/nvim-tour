@@ -63,6 +63,7 @@ Requires Neovim 0.10+. No dependencies.
 | `:TourFollow [n]` | Follow a link in the current step |
 | `:TourQuickfix` | Send the active tour to the quickfix list |
 | `:TourOpen` | Open the current step's prose in a focusable window |
+| `:TourMap` | The whole tour zoomed out: the overview, every stage, where you are; jump to any stage |
 | `:TourDiff` | Review tours: the step's file before and after, side by side |
 | `:TourChanges` | Review tours: every hunk of the diff in the quickfix list, with the steps explaining it |
 
@@ -79,6 +80,7 @@ While a tour is active:
 | `gO` | open the prose in a window you can enter |
 | `g.` | go back to the step you are on |
 | `gz` | toggle focus (dimming) for the rest of the tour |
+| `gm` | the map: every stage and where you are — Enter or a number jumps |
 | `g?` | show every live tour key in a small float |
 
 These are set on start and **restored** on `:TourStop` — including Neovim's
@@ -259,6 +261,40 @@ Unsupported CodeTour fields (`commands`, `shellCommands`, `view`, `nextTour`,
 `ref`) are ignored, not rejected: a tour written for VS Code still plays here.
 Steps anchored by `directory` or `uri` instead of `file` are reported as
 unsupported.
+
+### `overview` and the map — the tour, zoomed out
+
+Tell them what you are going to tell them; tell them; tell them what you told
+them. The **map** is the first and last of those. It opens when a tour with
+more than one stage starts, comes back on `gm` (or `:TourMap`) as a table of
+contents, and opens again when you step past the last part, as the recap:
+
+```
+╭ Review tours ──────────────────────────────────────────────────────────╮
+│ ab0690a..87a93d0  ·  12 files  ·  +1136 −15                             │
+│                                                                        │
+│ A review tour is an ordinary tour pinned to a diff. First the one ...   │
+│                                                                        │
+│   ┌───────────┐  rev  ┌───────────┐     ┌───────┐    ╭▶ drawing ...    │
+│   │ the field ├──────▶│ revisions ├────▶│ hunks ├────┤                 │
+│                                                                        │
+│ ✓  1  One field turns a tour into a review   4 parts  parse.lua  +92 −1 │
+│ ▸  2  Reading code at a revision             4 parts  git.lua   +214 −3 │
+│    3  What changed: hunks                    2 parts  git.lua   +200 −0 │
+│                                                                        │
+│ Not in the tour: 4 hunks in check.lua, session.lua  +27 −0              │
+╰─────────────────────────────────── Enter go   1-9 stage   gm or q close ╯
+```
+
+The author writes the top-level `overview` — a few sentences on what is coming
+and in what order, and optionally a diagram whose boxes link stages
+(`"stage": 2`); a bare string is the prose alone. The rest is read off the
+tour: one row per stage with its parts and files, your progress (`·` started,
+`▸` here, `✓` done), and for a review tour the lines each stage walks and what
+the tour leaves to the diff. `j`/`k` move between stages, `Enter` or `1`–`9`
+jumps, `Enter` on a box of the diagram goes to its stage. Without an
+`overview` the map still shows, with the tour's `description`. Set
+`ui.map_on_start = false` to open it only on `gm`.
 
 ### `stage` — one concept, told across several parts
 

@@ -16,6 +16,7 @@ CONTENTS                                                         *tour-contents*
     6. Patterns ............................. |tour-patterns|
        Symbol anchors ....................... |tour-symbols|
        Review tours ......................... |tour-review|
+       The map .............................. |tour-map|
        Links ................................ |tour-links|
        The prose window ..................... |tour-open|
        Checking a tour ...................... |tour-check|
@@ -446,6 +447,32 @@ a tour using it still opens there; add a `line` as well if you want a sensible
 fallback in another editor.
 
 ==============================================================================
+THE MAP                                                             *tour-map*
+                                                          *:TourMap* *tour-gm*
+
+The whole tour, zoomed out: what it is about to tell, every stage, where you
+are, and a way to skip to any of them. It opens when a tour with more than one
+stage (or an `overview`) starts, on `gm` or |:TourMap| at any time, and again
+when you step past the last part, as the recap.
+
+The author writes the top-level `overview`: >json
+    "overview": {
+      "description": "First the path a request takes, then where it can be refused.",
+      "diagram": { "kind": "flow", "nodes": [ { "id": "p", "label": "path", "stage": 1 } ], ... }
+    }
+<
+or just the description, as a string. Diagram nodes link stages with
+`"stage": n` (step diagrams may too). Without an `overview` the map shows the
+tour's `description`. Everything else is generated: one row per stage with its
+parts and files, your progress -- `·` started, `▸` here, `✓` done -- and for a
+review tour the lines each stage walks and what the tour leaves out.
+
+In the map: `j`/`k` move between stages, `<CR>` or `1`-`9` jump, `<CR>` on a
+diagram box goes where it links, and `q`, `<Esc>` or `gm` close it.
+
+|:TourPreview| and the agent verifier print the map before the cards.
+
+==============================================================================
 REVIEW TOURS                                                     *tour-review*
 
 A tour with a top-level `diff` explains a change rather than a codebase: >json
@@ -598,6 +625,7 @@ Calling setup() is optional. Defaults: >
         here = 'g.',
         dim = 'gz',
         help = 'g?',
+        map = 'gm',
       },
       ui = {
         width = 64,
@@ -622,6 +650,9 @@ Calling setup() is optional. Defaults: >
                         link without leaving your code (|tour-links|); `open`
                         opens the prose in a window you can enter
                         (|tour-open|).
+
+    ui.map_on_start     Open the map (|tour-map|) when a tour with more than
+                        one stage, or an `overview`, starts. Default true.
 
     ui.style            'card' (default) draws a tinted panel with an accent
                         rail; 'rail' draws only the rail, with no box and no

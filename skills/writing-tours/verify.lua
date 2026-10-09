@@ -101,6 +101,11 @@ for _, entry in ipairs(session.discover()) do
     local tour = session.load(entry.path)
     if tour then
       io.stdout:write(string.format('==== %s (%d columns)\n', entry.name, columns))
+      if preview.map then
+        for _, line in ipairs(preview.map(tour, session.root(), columns)) do
+          io.stdout:write(line .. '\n')
+        end
+      end
       for _, line in ipairs(preview.cards(tour, session.root(), columns)) do
         io.stdout:write(line .. '\n')
       end

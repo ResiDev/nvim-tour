@@ -124,6 +124,19 @@ local function validate_node(raw, path, opts)
     node.step = step
   end
 
+  -- A tour's overview links its boxes to stages; the parser turns the stage
+  -- number into the step that opens it.
+  local stage = nilify(raw.stage)
+  if stage ~= nil then
+    if type(stage) ~= 'number' or stage < 1 or stage % 1 ~= 0 then
+      return fail('%s.stage must be a positive integer (a stage number of this tour)', path)
+    end
+    if file or step then
+      return fail('%s links to a stage and to %s; pick one', path, file and 'code (`file`)' or 'a step (`step`)')
+    end
+    node.stage = stage
+  end
+
   return node
 end
 
@@ -320,7 +333,7 @@ end
 
 --- Whether a node goes anywhere when followed.
 function M.is_linked(node)
-  return node.file ~= nil or node.step ~= nil
+  return node.file ~= nil or node.step ~= nil or node.stage ~= nil
 end
 
 ----------------------------------------------------------------------

@@ -1,6 +1,28 @@
 {
   "title": "Review tours",
   "description": "How a tour got pinned to a diff: reading code at a revision, drawing the change into the buffer, and holding the tour to every hunk.",
+  "overview": {
+    "description": "A review tour is an ordinary tour pinned to a diff. First the one field that makes it one, then how an anchor reads code at a revision and where the hunks come from. With those in hand: drawing the change into the code, the side-by-side and changes views built on top, and last the check that reports how much of the change the tour walks.",
+    "diagram": {
+      "kind": "flow",
+      "direction": "right",
+      "nodes": [
+        { "id": "field", "label": "the field", "stage": 1 },
+        { "id": "rev", "label": "revisions", "stage": 2 },
+        { "id": "hunks", "label": "hunks", "stage": 3 },
+        { "id": "draw", "label": "drawing", "stage": 4 },
+        { "id": "views", "label": "views", "stage": 5 },
+        { "id": "check", "label": "the check", "stage": 6 }
+      ],
+      "edges": [
+        { "from": "field", "to": "rev", "label": "rev" },
+        { "from": "rev", "to": "hunks" },
+        { "from": "hunks", "to": "draw" },
+        { "from": "draw", "to": "views" },
+        { "from": "hunks", "to": "check" }
+      ]
+    }
+  },
   "diff": {
     "base": "ab0690a",
     "head": "87a93d0",
@@ -163,19 +185,19 @@
       ]
     },
     {
-      "stage": "Holding the tour to the whole change",
+      "stage": "How much of the change the tour walks",
       "file": "lua/tour/review.lua",
       "symbol": "M.coverage",
-      "description": "The rule that makes it an explanation rather than a selection: **every hunk must be explained**. A step explains the hunks its scope overlaps on its side — its enclosing definition, or its paragraph — plus the hunk on each of its margin notes' lines."
+      "description": "Which hunks each step walks: those its scope overlaps on its side — its enclosing definition, or its paragraph — plus the hunk on each of its margin notes' lines. The map and `:TourChanges` are built on this."
     },
     {
       "file": "lua/tour/check.lua",
       "symbol": "M.check_review",
-      "description": "`:TourCheck` fails a review tour whose revisions are missing and names each unexplained hunk by its header and first changed line — what an agent needs to fix it.",
+      "description": "`:TourCheck` fails a review tour only when a revision is missing. How much of the diff the tour walks is reported as a count: a hint for a forgotten part, not a target.",
       "notes": [
         { "text": "  require('tour.git').reset()", "note": "each check sees branches as they are now" },
-        { "text": "        local entry_report = { name = entry.name, path = entry.path, title = tour.title, ok = tour_ok, steps = steps }", "note": "unexplained hunks fail the tour" },
-        { "text": "        bad = bad + (tour.review.error and 1 or 0) + #tour.review.uncovered", "note": "and count as problems" },
+        { "text": "        local entry_report = { name = entry.name, path = entry.path, title = tour.title, ok = tour_ok, steps = steps }", "note": "missing revisions fail the tour" },
+        
         { "text": "      local review = tour.review", "note": "printed under the tour" },
         { "text": "    if tour.review then", "note": "quickfix: lands on the hunk itself" }
       ]
