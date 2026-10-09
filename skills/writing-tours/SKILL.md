@@ -16,21 +16,23 @@ the user the command to play it: `:Tour <name>`.
 ## Shape: stages of short parts
 
 A tour is a sequence of **stages**. A stage makes one point — one concept, one
-invariant, one decision — and is told through **parts**: steps of one to three
-sentences, each anchored to the exact line it is about, often across several
-files. The reader walks parts with `H`/`L` and jumps stages with `K`/`J`; while
-they are on one part, the stage's other parts show as collapsed one-liners at
-their anchors, so the stage reads as one explanation scattered through the code
-rather than one essay next to it.
+invariant, one decision — and is told through **parts**: short steps, each
+anchored to the exact line it is about, often across several files. The reader
+walks parts with `H`/`L` and jumps stages with `K`/`J`; while they are on one
+part, the stage's other parts show as collapsed one-liners at their anchors, so
+the stage reads as one explanation scattered through the code rather than one
+essay next to it.
 
 This shape exists to stop a failure mode: an explanation written as one long
 card is disconnected from the code — the reader gets a wall of prose beside a
 wall of code and must join them up themselves. Split the same explanation into
 parts and every sentence sits on the line that proves it.
 
-So: **do not write a paragraph and anchor it once. Write each sentence where
-it belongs.** If a description mentions three places, that is a stage with
-three parts, not one step with three mentions.
+So: **do not write a paragraph and anchor it once. Put each claim about the
+code on the line that shows it.** If a description mentions three places, that
+is a stage with three parts, not one step with three mentions. What isn't on
+any one line — who uses this, why it was built this way, what goes wrong —
+belongs in the stage's opening part, which may be as long as it needs.
 
 ## The overview — write it first
 
@@ -72,6 +74,49 @@ what the tour leaves out. What you write is the top-level `overview`:
 - **Stage titles are the table of contents.** They are what the reader scans
   to decide where to jump: make each one a claim ("Eviction replaces clear"),
   not a file name.
+
+## Write for a reader who wasn't there
+
+The reader knows the language and the problem area, but not this codebase, and
+was not in the conversation that led to the tour. Write for them:
+
+- **Say each stage's point in plain words before anchoring anything.** With the
+  overview as the plan, write a sentence or two per stage that makes sense with
+  no code on screen. If a stage's point doesn't, the tour won't make it
+  clearer; splitting it across lines only hides that.
+- **Define each term the first time it appears**, in bold where it is defined.
+  Code names that look like ordinary words need it most: say what they mean
+  here, and say "despite the name" when the name misleads. No private
+  shorthand, such as `walkthrough=` for a prop.
+- **Give anything abstract a concrete case**: who does what, and what happens
+  next. "Say an app sends each step to analytics" beats "an observer".
+- **When a stage makes a judgement, its first sentence says so**: a bug, a trap
+  for later, fine as it is, a trade-off, and how much it matters. The verdict
+  is the same everywhere the stage is mentioned, in the overview and the first
+  stage too.
+- **Say why a design was chosen before what it costs.** Most code is the way it
+  is for a reason, and a criticism that skips the reason reads as a
+  misunderstanding.
+- **Say what you checked.** When a claim rests on running the code, say what
+  you ran and what happened. When you could not confirm something, say so.
+- **Lay out long openings for reading.** Break them into paragraphs (`\n\n`
+  in the JSON), and put a list of three or more things in a bulleted list.
+
+The same opening part, before and after:
+
+> Before: `subscribe` is documented as "calls the listener at once, then on
+> each change". The first subscriber also does everything in the diagram: it
+> starts hearing `reset`, sends `mounted`, and sends `start`.
+>
+> After: This is a trap in the Run's interface. Say an app sends each step of a
+> tour to analytics while the tour itself isn't drawn. The only way to hear a
+> Run change is `subscribe`, and it also switches the Run on: the Run listens
+> to the whole page as if its tour were on screen, and takes the user's arrow
+> keys.
+
+The first walks the code and leaves the reader to guess the point. The second
+gives the verdict, the situation and the harm, so the later parts only have to
+show why.
 
 ## Format
 
@@ -130,24 +175,35 @@ individual lines, rendered at the end of those lines while the step shows.
   Split a part when the explanation moves to a different code location or a
   distinct idea.
 - **The opening part carries the stage's framing.** `K` lands here, so it must
-  stand on its own. It may spend two or three sentences on context the code
-  can't show — what problem this piece solves, what the code is trying to do,
-  how it fits into the rest of the system — before making the stage's own
-  point. Every later part can then assume that vocabulary.
+  stand on its own: someone who reads only the opening parts should still get
+  the tour's argument. Spend what it takes on context the code can't show —
+  what problem this piece solves, who uses it, why it was built this way — and
+  define the terms the later parts will use. Every later part can then assume
+  that vocabulary.
 - **The first stage orients the whole tour.** Anchor it on the flow's entry
   point (for "how does X happen" tours) or the central data structure (for
   "how does X fit together" tours). Its opening part carries the tour-level
   context: what this subsystem is for and what the main actors are called.
-  Hand out names and the question, not answers — later stages do the walking.
+  Hand out names and the question. For a tour that argues something, such as
+  a design review, state the claim too, so each later stage reads as evidence
+  for it.
 - **Order the stages as an argument, not as a file listing.** Each stage
   should be where it is because the previous one made it the next question.
-  Parts within a stage follow the point's own logic — definition before use,
-  cause before effect.
+  Going from high level to low usually works, across the whole tour or inside
+  one stage. Some shapes that often fit, to use, mix or ignore:
+  - how does X work: what it's for → the pieces and how they talk → the code,
+    in reading order;
+  - what's wrong with X: the situation → what goes wrong → why → the evidence
+    → what would fix it;
+  - what changed: what and why → the design → the implementation.
+
+  Whatever the shape, a term is defined before it is used.
 - **Each description says what changed in the reader's understanding**, not
   what the code on screen says. They can read the function. Say why it matters
   here, what it implies about the part before, or what to watch for in the
-  part after. If a description would survive being pasted under a different
-  anchor, rewrite it.
+  part after. If a later part's description would survive being pasted under
+  a different anchor, rewrite it. Opening parts are the exception: their
+  framing is meant to cover the whole stage.
 - **Anchor with `text`: copy the line, do not describe it.** Give the line
   exactly as it appears in the file, leading whitespace and all, plus its
   `line` number. Copying cannot go wrong; escaping a regex can. It also
@@ -371,6 +427,20 @@ manager directories; set `TOUR_NVIM=/path/to/tour.nvim` if it cannot), then:
    explains: check each step sits on the change its prose is about. A card
    followed by `(explains no hunk of the diff)` is anchored beside the change,
    not on it.
+
+**Then read it again as the reader.** The check proves the anchors exist, not
+that the tour makes sense, and a tour can pass it and still lose the reader.
+Read the map and each stage's opening part on their own, and ask:
+
+- Could someone new say what each stage claims and why it matters?
+- Is every term defined before it is used, and every name given before it is
+  relied on?
+- Does each stage that makes a judgement say so first, and do the overview, the
+  first stage and the stage itself give the same verdict?
+- Does any claim say more than the evidence, with "every", "always" or "the
+  only"?
+
+Fix what fails, then run the check again.
 
 Exit status 2 means tour.nvim was not found. If `nvim` is not installed at
 all, or the plugin is not on this machine, say so: the tour is unverified, and
